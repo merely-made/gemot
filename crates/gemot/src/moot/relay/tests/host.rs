@@ -434,7 +434,8 @@ async fn worker_shutdown_drains_a_stalled_secure_setup() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scoped_operator_endpoints_replicate_existing_encrypted_pool_records() {
-    use transport::{P2pandaTransport, Transport};
+    use murm_sync::IrohOverlay;
+    use transport::{IrohTransport, Transport};
     // Use this pool's actual key source, not another group's random epoch.
     let (source_pool, source_keys) = fixture().await;
     target(&source_pool).await;
@@ -457,14 +458,18 @@ async fn scoped_operator_endpoints_replicate_existing_encrypted_pool_records() {
     let right_key = right_identity
         .derived_keypair(&control_salt(POOL, DEVICE_B))
         .unwrap();
-    let left = P2pandaTransport::builder_for(&left_key)
+    let left = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(std::sync::Arc::new(
+            IrohTransport::builder_for(&left_key).bind().await.unwrap(),
+        ))
         .await
         .unwrap();
-    let right = P2pandaTransport::builder_for(&right_key)
+    let right = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(std::sync::Arc::new(
+            IrohTransport::builder_for(&right_key).bind().await.unwrap(),
+        ))
         .await
         .unwrap();
     let left_peer = ControlPeer {
@@ -496,7 +501,7 @@ async fn scoped_operator_endpoints_replicate_existing_encrypted_pool_records() {
         .add_peer_ticket(&left.ticket().await.unwrap())
         .await
         .unwrap();
-    let topic = transport::sync_overlay_topic(source_pool.config.coordination);
+    let topic = murm_sync::sync_overlay_topic(source_pool.config.coordination);
     left.set_topics(right.local_peer_id(), &[topic])
         .await
         .unwrap();

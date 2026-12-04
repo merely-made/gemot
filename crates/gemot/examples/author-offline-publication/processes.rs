@@ -122,7 +122,7 @@ pub(super) async fn author_process(root: &Path) -> Result<(), AnyError> {
     let transfer_authority = BlobReadAuthorizer::new();
     transfer_authority.retain(scope, transfer_hash);
     transfer_authority.allow_reader(scope, host().master_public_key().to_bytes());
-    let transport = P2pandaTransport::builder(provider.master_keypair())
+    let transport = IrohTransport::builder(provider.master_keypair())
         .scoped_blobs(&transfer_store, scope, transfer_authority)
         .bind()
         .await?;
@@ -171,7 +171,7 @@ pub(super) async fn host_import_process(root: &Path) -> Result<(), AnyError> {
     .await?;
     let author_receipt: AuthorReceipt = read_json(&receipt_path(root, "author"))?;
     let ingress = BlobStore::open(&transport_store_path).await?;
-    let host_transport = P2pandaTransport::builder(host_provider.master_keypair())
+    let host_transport = IrohTransport::builder(host_provider.master_keypair())
         .bind()
         .await?;
     let author_peer = host_transport
@@ -185,7 +185,7 @@ pub(super) async fn host_import_process(root: &Path) -> Result<(), AnyError> {
 
     let attacker_provider = intruder();
     let attacker_ingress = BlobStore::new();
-    let attacker_transport = P2pandaTransport::builder(attacker_provider.master_keypair())
+    let attacker_transport = IrohTransport::builder(attacker_provider.master_keypair())
         .bind()
         .await?;
     let attacker_author_peer = attacker_transport

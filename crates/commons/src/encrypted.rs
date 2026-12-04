@@ -27,7 +27,7 @@ use std::sync::Arc;
 use portolan::{Container, GraphLog, Relation, WriterId};
 use insigne::DerivedKeyAttestation;
 use muniment::{Backend, WriteOp};
-use murm_sync::{Endpoint, Gossip, JoinedSpace, StreamSession, StreamSync, StreamSyncLimits};
+use murm_sync::{CarrierHandle, Gossip, JoinedSpace, StreamSession, StreamSync, StreamSyncLimits};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::operation::validate_operation;
 use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic};
@@ -344,7 +344,7 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
     /// the live lane.
     pub async fn join(
         &self,
-        endpoint: Endpoint,
+        endpoint: CarrierHandle,
         gossip: Gossip,
     ) -> Result<JoinedSpace<EncryptedCommonsExt>, JoinError> {
         let accept_store = self.store.clone();

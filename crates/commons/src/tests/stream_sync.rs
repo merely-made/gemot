@@ -7,10 +7,10 @@
 use std::net::TcpListener;
 
 use murm_sync::StreamSyncLimits;
+use murm_sync::sync_lane::{SyncLane, SyncLaneError};
 use portolan::EditSpec;
 use stickleback::DataKeyring;
 use transport::security::SetupLimits;
-use transport::sync_lane::{SyncLane, SyncLaneError};
 use transport::{Alpn, ReticulumInterface, ReticulumTransport, Transport};
 
 use super::*;
@@ -200,7 +200,7 @@ async fn sync_over_reticulum(
             Some(count) => {
                 for outcome in [served.unwrap(), dialed.unwrap()] {
                     assert_eq!((outcome.received, outcome.accepted), (count, count));
-                    assert_eq!((outcome.declined, outcome.lagged), (0, 0));
+                    assert_eq!(outcome.declined, 0);
                 }
             }
         }

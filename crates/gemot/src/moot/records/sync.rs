@@ -24,8 +24,8 @@ use std::time::Duration;
 use identity::{Ed25519Keypair, IdentityProvider, InMemoryProvider};
 use p2panda_core::Operation;
 use murm_sync::JoinedSpace;
-use murm_sync::{Endpoint, Gossip};
-use transport::P2pandaTransport;
+use murm_sync::{CarrierHandle, Gossip, IrohOverlay};
+use transport::IrohTransport;
 
 use super::roster::MootRoster;
 use super::store::MootStore;
@@ -42,7 +42,7 @@ struct MootSession {
 }
 
 impl MootSession {
-    async fn join(endpoint: Endpoint, gossip: Gossip, store: MootStore) -> Self {
+    async fn join(endpoint: CarrierHandle, gossip: Gossip, store: MootStore) -> Self {
         let accept_store = store.clone();
         let joined = JoinedSpace::join::<_, MootLogId, _, _>(
             stickleback::lane_id("gemot/records/v1", MOOT),
@@ -85,24 +85,34 @@ impl MootSession {
 
 /// Two bound transports tagged with each other on the moot's overlay topic
 /// (the proven two-peer bootstrap).
-async fn two_peers() -> (P2pandaTransport, P2pandaTransport) {
+async fn two_peers() -> (IrohOverlay, IrohOverlay) {
     let founder_provider = StdArc::new(InMemoryProvider::from_seed([70; 32]));
     let friend_provider = StdArc::new(InMemoryProvider::from_seed([71; 32]));
     let founder_id = transport::PeerID::from_public_key(founder_provider.master_public_key());
     let friend_id = transport::PeerID::from_public_key(friend_provider.master_public_key());
 
-    let founder_t = P2pandaTransport::builder(founder_provider.master_keypair())
+    let founder_t = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(std::sync::Arc::new(
+            IrohTransport::builder(founder_provider.master_keypair())
+                .bind()
+                .await
+                .expect("bind founder"),
+        ))
         .await
         .expect("bind founder");
-    let friend_t = P2pandaTransport::builder(friend_provider.master_keypair())
+    let friend_t = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(std::sync::Arc::new(
+            IrohTransport::builder(friend_provider.master_keypair())
+                .bind()
+                .await
+                .expect("bind friend"),
+        ))
         .await
         .expect("bind friend");
 
-    let overlay = transport::sync_overlay_topic(MOOT);
+    let overlay = murm_sync::sync_overlay_topic(MOOT);
     founder_t
         .add_peer(friend_t.endpoint_addr().await.unwrap())
         .await
@@ -116,7 +126,7 @@ async fn two_peers() -> (P2pandaTransport, P2pandaTransport) {
     (founder_t, friend_t)
 }
 
-async fn join(t: &P2pandaTransport) -> MootSession {
+async fn join(t: &IrohOverlay) -> MootSession {
     let (ep, gossip) = t.sync_parts().expect("sync parts");
     let store = MootStore::in_memory();
     MootSession::join(ep, gossip, store).await

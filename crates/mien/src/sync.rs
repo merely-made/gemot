@@ -22,8 +22,8 @@ use identity::{Ed25519Keypair, IdentityProvider, InMemoryProvider};
 use muniment::MemoryBackend;
 use p2panda_core::Operation;
 use murm_sync::JoinedSpace;
-use murm_sync::{Endpoint, Gossip};
-use transport::{P2pandaTransport, PeerID};
+use murm_sync::{CarrierHandle, Gossip, IrohOverlay};
+use transport::{IrohTransport, PeerID};
 
 use crate::event::{ChainRoot, CommitmentId, Scope, StandingEvent};
 use crate::ledger::{Ledger, StandingConfig};
@@ -43,7 +43,7 @@ struct StandingSession {
 
 impl StandingSession {
     async fn join(
-        endpoint: Endpoint,
+        endpoint: CarrierHandle,
         gossip: Gossip,
         store: StandingStore<MemoryBackend>,
         moot_id: [u8; 32],
@@ -109,14 +109,24 @@ async fn two_moots_converge_on_the_same_scores() {
     let alice_kp = alice_provider.master_keypair().clone();
     let bob_kp = bob_provider.master_keypair().clone();
 
-    let alice_t = P2pandaTransport::builder(&alice_kp)
+    let alice_t = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(&alice_kp)
+                .bind()
+                .await
+                .expect("bind alice"),
+        ))
         .await
         .expect("bind alice");
-    let bob_t = P2pandaTransport::builder(&bob_kp)
+    let bob_t = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(&bob_kp)
+                .bind()
+                .await
+                .expect("bind bob"),
+        ))
         .await
         .expect("bind bob");
 
@@ -126,7 +136,7 @@ async fn two_moots_converge_on_the_same_scores() {
     let author_root = ChainRoot(author.public_key().to_bytes());
 
     // LogSync joins gossip on the derived overlay topic — tag peers with it.
-    let overlay = transport::sync_overlay_topic(MOOT);
+    let overlay = murm_sync::sync_overlay_topic(MOOT);
     alice_t
         .add_peer(bob_t.endpoint_addr().await.unwrap())
         .await
@@ -208,14 +218,24 @@ async fn two_moots_converge_bootstrapped_by_ticket() {
     let alice_kp = alice_provider.master_keypair().clone();
     let bob_kp = bob_provider.master_keypair().clone();
 
-    let alice_t = P2pandaTransport::builder(&alice_kp)
+    let alice_t = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(&alice_kp)
+                .bind()
+                .await
+                .expect("bind alice"),
+        ))
         .await
         .expect("bind alice");
-    let bob_t = P2pandaTransport::builder(&bob_kp)
+    let bob_t = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(&bob_kp)
+                .bind()
+                .await
+                .expect("bind bob"),
+        ))
         .await
         .expect("bind bob");
 
@@ -224,7 +244,7 @@ async fn two_moots_converge_bootstrapped_by_ticket() {
 
     // Bootstrap by ticket: each side parses the other's ticket (learning its
     // PeerID + transport info) and tags it on the derived overlay topic.
-    let overlay = transport::sync_overlay_topic(MOOT);
+    let overlay = murm_sync::sync_overlay_topic(MOOT);
     let bob_learns_alice = bob_t
         .add_peer_ticket(&alice_t.ticket().await.unwrap())
         .await

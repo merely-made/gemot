@@ -55,7 +55,7 @@ use stickleback::{
     DropExportProfile, DropLimits, DropRecord, decode_operation_record, read_plain_drop,
     write_plain_drop,
 };
-use transport::{BlobHash, BlobLease, BlobReadAuthorizer, BlobScope, BlobStore, P2pandaTransport};
+use transport::{BlobHash, BlobLease, BlobReadAuthorizer, BlobScope, BlobStore, IrohTransport};
 
 type AnyError = Box<dyn Error + Send + Sync>;
 

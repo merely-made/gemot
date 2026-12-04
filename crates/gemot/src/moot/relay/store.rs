@@ -9,7 +9,7 @@ use crate::moot::{Moot, MootAuthorizationRequest};
 use identity::{AttestationKeys, IdentityProvider};
 use insigne::DerivedKeyAttestation;
 use muniment::Backend;
-use murm_sync::{AfterHandshakeOutcome, Endpoint, Gossip, JoinedSpace, SyncHooks};
+use murm_sync::{AfterHandshakeOutcome, CarrierHandle, Gossip, JoinedSpace, SyncHooks};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic};
 use p2panda_store::topics::TopicStore;
@@ -331,7 +331,7 @@ impl<B: Backend + Clone + Send + Sync + 'static> PoolStore<B> {
     /// Join through the host's existing endpoint and shared validating intake.
     pub async fn join(
         &self,
-        endpoint: Endpoint,
+        endpoint: CarrierHandle,
         gossip: Gossip,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     ) -> Result<JoinedSpace<PoolExt>, PoolError> {
@@ -342,7 +342,7 @@ impl<B: Backend + Clone + Send + Sync + 'static> PoolStore<B> {
     /// profile accepts neither public worker keys nor raw root endpoints.
     pub async fn join_with_control_peers(
         &self,
-        endpoint: Endpoint,
+        endpoint: CarrierHandle,
         gossip: Gossip,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
         peers: Vec<super::ControlPeer>,
@@ -352,7 +352,7 @@ impl<B: Backend + Clone + Send + Sync + 'static> PoolStore<B> {
     }
     async fn join_inner(
         &self,
-        endpoint: Endpoint,
+        endpoint: CarrierHandle,
         gossip: Gossip,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
         control: Option<BTreeMap<[u8; 32], [u8; 32]>>,

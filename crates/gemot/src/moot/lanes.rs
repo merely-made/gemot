@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use muniment::Backend;
 use p2panda_core::Operation;
 use stickleback::{JoinError, lane_id};
-use murm_sync::{Endpoint, Gossip, JoinedSpace, SyncStatus};
+use murm_sync::{CarrierHandle, Gossip, JoinedSpace, SyncStatus};
 
 use super::MootGroupExt;
 use super::constitution::ConstitutionExt;
@@ -132,7 +132,7 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
     /// enforces for local authoring and drop import.
     pub async fn join_lanes(
         &self,
-        endpoint: Endpoint,
+        endpoint: CarrierHandle,
         gossip: Gossip,
     ) -> Result<MootLanes, JoinError> {
         let moot = self.moot_id().0;

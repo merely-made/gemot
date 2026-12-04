@@ -26,10 +26,8 @@ use stickleback::{
     write_protected_drop,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use transport::{
-    Alpn, P2pandaTransport, PeerID, ReticulumInterface, ReticulumTransport, Transport,
-    sync_overlay_topic,
-};
+use murm_sync::{IrohOverlay, sync_overlay_topic};
+use transport::{Alpn, IrohTransport, PeerID, ReticulumInterface, ReticulumTransport, Transport};
 
 use super::*;
 use p2panda_core::cbor::decode_cbor;

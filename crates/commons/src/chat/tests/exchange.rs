@@ -53,14 +53,24 @@ async fn two_partitioned_members_converge_through_memory_accept() {
 async fn two_members_converge_over_real_logsync() {
     let alice_identity = Arc::new(InMemoryProvider::from_seed([0xa1; 32]));
     let bob_identity = Arc::new(InMemoryProvider::from_seed([0xb2; 32]));
-    let alice_transport = P2pandaTransport::builder(alice_identity.master_keypair())
+    let alice_transport = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(alice_identity.master_keypair())
+                .bind()
+                .await
+                .unwrap(),
+        ))
         .await
         .unwrap();
-    let bob_transport = P2pandaTransport::builder(bob_identity.master_keypair())
+    let bob_transport = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(bob_identity.master_keypair())
+                .bind()
+                .await
+                .unwrap(),
+        ))
         .await
         .unwrap();
     let overlay = sync_overlay_topic(SPACE);

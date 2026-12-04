@@ -22,7 +22,8 @@ use proptest::prelude::*;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use transport::{P2pandaTransport, PeerID, sync_overlay_topic};
+use murm_sync::{IrohOverlay, sync_overlay_topic};
+use transport::{IrohTransport, PeerID};
 
 const CONTAINER: [u8; 32] = [0xc0; 32];
 const MOOT: [u8; 32] = [0x6d; 32];
@@ -143,20 +144,30 @@ impl CommonsAuthority for FixedAuthority {
 
 /// Two bound transports tagged with each other on the container's overlay
 /// topic (the two-peer bootstrap mesh and gemot already use).
-async fn two_peers() -> (P2pandaTransport, P2pandaTransport) {
+async fn two_peers() -> (IrohOverlay, IrohOverlay) {
     let alice_provider = Arc::new(InMemoryProvider::from_seed([90; 32]));
     let bob_provider = Arc::new(InMemoryProvider::from_seed([91; 32]));
     let alice_id = PeerID::from_public_key(alice_provider.master_public_key());
     let bob_id = PeerID::from_public_key(bob_provider.master_public_key());
 
-    let alice = P2pandaTransport::builder(alice_provider.master_keypair())
+    let alice = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(alice_provider.master_keypair())
+                .bind()
+                .await
+                .expect("bind alice"),
+        ))
         .await
         .expect("bind alice");
-    let bob = P2pandaTransport::builder(bob_provider.master_keypair())
+    let bob = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(bob_provider.master_keypair())
+                .bind()
+                .await
+                .expect("bind bob"),
+        ))
         .await
         .expect("bind bob");
 

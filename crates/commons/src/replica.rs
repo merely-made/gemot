@@ -60,7 +60,7 @@ impl<B: Backend + Clone + Send + Sync + 'static> Replica<B> {
     /// assembling p2panda sessions.
     pub async fn join(
         &self,
-        endpoint: murm_sync::Endpoint,
+        endpoint: murm_sync::CarrierHandle,
         gossip: murm_sync::Gossip,
     ) -> Result<murm_sync::JoinedSpace<CommonsExt>, stickleback::JoinError> {
         let accept_store = self.store.clone();

@@ -126,7 +126,7 @@ fn subprocess_role() {
         let mut task = None;
         let device = budget();
         if seed == 8 {
-            task = Some(recipient(carrier.clone()));
+            task = Some(recipient(carrier.carrier().clone()));
         }
         emit("RELAY_READY", &carrier.ticket().await.unwrap());
         for line in std::io::stdin().lock().lines() {
@@ -135,7 +135,7 @@ fn subprocess_role() {
                 let target = carrier.add_peer_ticket(ticket).await.unwrap();
                 let state: Live = Arc::new(RwLock::new(None));
                 task = Some(worker(
-                    carrier.clone(),
+                    carrier.carrier().clone(),
                     target,
                     seed,
                     state.clone(),
@@ -204,7 +204,7 @@ async fn native_processes_keep_pool_identity_across_worker_loss_and_revocation()
         pool: POOL,
         target: TARGET,
     };
-    let mut a = timeout(Duration::from_secs(10), open(&client, first_peer, 4, 8))
+    let mut a = timeout(Duration::from_secs(10), open(client.carrier(), first_peer, 4, 8))
         .await
         .unwrap()
         .unwrap();
@@ -232,7 +232,7 @@ async fn native_processes_keep_pool_identity_across_worker_loss_and_revocation()
             .unwrap(),
         now_ms,
     );
-    let mut b = timeout(Duration::from_secs(10), open(&client, second_peer, 4, 8))
+    let mut b = timeout(Duration::from_secs(10), open(client.carrier(), second_peer, 4, 8))
         .await
         .unwrap()
         .unwrap();
@@ -261,7 +261,7 @@ async fn native_processes_keep_pool_identity_across_worker_loss_and_revocation()
     let id = identity(4);
     assert!(
         channel
-            .open(&client, second_peer, credentials(&id), request)
+            .open(client.carrier(), second_peer, credentials(&id), request)
             .await
             .is_err()
     );

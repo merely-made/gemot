@@ -19,7 +19,8 @@ use tokio::time::{Instant, timeout};
 use transport::security::{PreparedStream, ServiceSecurityPolicy, SetupGate, SetupLimits};
 
 mod processes;
-use transport::{Alpn, P2pandaTransport, PeerID, Transport};
+use murm_sync::IrohOverlay;
+use transport::{Alpn, IrohTransport, PeerID, Transport};
 
 const PATH: &str = "/services/murm/relay";
 fn protocol(bytes: &[u8]) -> Alpn {
@@ -87,17 +88,22 @@ pub(super) fn admission<'a>(
         active_sessions: 0,
     }
 }
-async fn bind(seed: u8) -> Arc<P2pandaTransport> {
+async fn bind(seed: u8) -> Arc<IrohOverlay> {
     Arc::new(
-        P2pandaTransport::builder(identity(seed).master_keypair())
-            .alpns(vec![protocol(RELAY_PROTOCOL), protocol(RECIPIENT_PROTOCOL)])
+        IrohOverlay::builder()
             .gossip()
-            .bind()
+            .mount(Arc::new(
+                IrohTransport::builder(identity(seed).master_keypair())
+                    .alpns(vec![protocol(RELAY_PROTOCOL), protocol(RECIPIENT_PROTOCOL)])
+                    .bind()
+                    .await
+                    .unwrap(),
+            ))
             .await
             .unwrap(),
     )
 }
-async fn pair(a: &P2pandaTransport, b: &P2pandaTransport) {
+async fn pair(a: &IrohOverlay, b: &IrohOverlay) {
     a.add_peer_ticket(&b.ticket().await.unwrap()).await.unwrap();
     b.add_peer_ticket(&a.ticket().await.unwrap()).await.unwrap();
 }
@@ -119,7 +125,7 @@ fn permission(grant: PoolAuthorization) -> RelayGrant {
 }
 
 fn worker(
-    carrier: Arc<P2pandaTransport>,
+    carrier: Arc<IrohTransport>,
     target_peer: PeerID,
     seed: u8,
     live: Live,
@@ -175,7 +181,7 @@ fn worker(
     })
 }
 
-fn recipient(carrier: Arc<P2pandaTransport>) -> JoinHandle<()> {
+fn recipient(carrier: Arc<IrohTransport>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let channel = RelayChannel::new(RECIPIENT_PROTOCOL, 8, SetupLimits::default());
         let policy = Arc::new(local_policy());
@@ -231,11 +237,11 @@ fn recipient(carrier: Arc<P2pandaTransport>) -> JoinHandle<()> {
 }
 
 async fn open(
-    client: &P2pandaTransport,
+    client: &IrohTransport,
     worker: PeerID,
     seed: u8,
     expected: u8,
-) -> Result<PreparedStream<PreparedStream<transport::P2pandaStream>>, ()> {
+) -> Result<PreparedStream<PreparedStream<transport::IrohStream>>, ()> {
     let provider = identity(seed);
     let outer = RelayChannel::new(RELAY_PROTOCOL, 2, SetupLimits::default())
         .open(
@@ -301,7 +307,7 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
             .join(endpoint, gossip, Arc::new(|| 10))
             .await
             .unwrap();
-        let topic = transport::sync_overlay_topic(pool.config.coordination);
+        let topic = murm_sync::sync_overlay_topic(pool.config.coordination);
         first
             .set_topics(second.local_peer_id(), &[topic])
             .await
@@ -337,20 +343,20 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
         let first_budget = budget();
         let second_budget = budget();
         let first_task = worker(
-            first.clone(),
+            first.carrier().clone(),
             target_carrier.local_peer_id(),
             2,
             first_live.clone(),
             first_budget.clone(),
         );
         let second_task = worker(
-            second.clone(),
+            second.carrier().clone(),
             target_carrier.local_peer_id(),
             3,
             second_live.clone(),
             second_budget.clone(),
         );
-        let recipient_task = recipient(target_carrier.clone());
+        let recipient_task = recipient(target_carrier.carrier().clone());
         let view = pool.view(10).await.unwrap();
         let mut offers = OfferBook::default();
         for (seed, device) in [(2, DEVICE_A), (3, DEVICE_B)] {
@@ -368,16 +374,16 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
         }
         assert_eq!(offers.candidates(&view)[0].device, DEVICE_A);
         let payload = b"fixture payload known only at authenticated Noise endpoints";
-        let mut stream = open(&client, first.local_peer_id(), 4, 8).await.unwrap();
+        let mut stream = open(client.carrier(), first.local_peer_id(), 4, 8).await.unwrap();
         stream.write_all(payload).await.unwrap();
         stream.flush().await.unwrap();
         let mut received = vec![0; payload.len()];
         stream.read_exact(&mut received).await.unwrap();
         assert_eq!(received, payload);
         // The granted pool ceiling can be tighter than the local device slots.
-        assert!(open(&client, first.local_peer_id(), 4, 8).await.is_err());
-        assert!(open(&attacker, second.local_peer_id(), 5, 8).await.is_err());
-        assert!(open(&client, second.local_peer_id(), 4, 9).await.is_err());
+        assert!(open(client.carrier(), first.local_peer_id(), 4, 8).await.is_err());
+        assert!(open(attacker.carrier(), second.local_peer_id(), 5, 8).await.is_err());
+        assert!(open(client.carrier(), second.local_peer_id(), 4, 9).await.is_err());
         first_task.abort();
         let _ = first_task.await;
         offers.failed(DEVICE_A);
@@ -393,7 +399,7 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
             timeout(Duration::from_secs(1), stream.read_u8()).await,
             Ok(Err(_))
         ));
-        let mut failover = open(&client, second.local_peer_id(), 4, 8).await.unwrap();
+        let mut failover = open(client.carrier(), second.local_peer_id(), 4, 8).await.unwrap();
         failover.write_all(payload).await.unwrap();
         failover.flush().await.unwrap();
         failover.read_exact(&mut received).await.unwrap();
@@ -407,7 +413,7 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
             timeout(Duration::from_secs(1), failover.read_u8()).await,
             Ok(Err(_))
         ));
-        assert!(open(&client, second.local_peer_id(), 4, 8).await.is_err());
+        assert!(open(client.carrier(), second.local_peer_id(), 4, 8).await.is_err());
         second_task.abort();
         recipient_task.abort();
         let _ = second_task.await;

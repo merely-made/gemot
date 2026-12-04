@@ -39,7 +39,8 @@ use insigne::delegation::{
 };
 use muniment::MemoryBackend;
 use murm_sync::JoinedSpace;
-use transport::{P2pandaTransport, PeerID, sync_overlay_topic};
+use murm_sync::{IrohOverlay, sync_overlay_topic};
+use transport::{IrohTransport, PeerID};
 
 use super::constitution::{CapabilityGrant, ConstitutionExt, ConstitutionRules, ConstitutionStore};
 use super::delegation::{
@@ -67,7 +68,7 @@ impl BothLanes {
     /// defect the last-joined lane stole all inbound sync, so both orders
     /// staying green is the proof that order no longer matters.
     async fn join(
-        transport: &P2pandaTransport,
+        transport: &IrohOverlay,
         constitution: ConstitutionStore<MemoryBackend>,
         delegations: MootDelegationStore<MemoryBackend>,
         delegation_first: bool,
@@ -152,11 +153,16 @@ impl BothLanes {
     }
 }
 
-async fn peer(seed: u8) -> (Arc<InMemoryProvider>, P2pandaTransport) {
+async fn peer(seed: u8) -> (Arc<InMemoryProvider>, IrohOverlay) {
     let provider = Arc::new(InMemoryProvider::from_seed([seed; 32]));
-    let transport = P2pandaTransport::builder(provider.master_keypair())
+    let transport = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(provider.master_keypair())
+                .bind()
+                .await
+                .expect("bind peer"),
+        ))
         .await
         .expect("bind peer");
     (provider, transport)

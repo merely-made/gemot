@@ -13,7 +13,8 @@ use identity::{IdentityProvider, InMemoryProvider};
 use muniment::MemoryBackend;
 use stickleback::CheckpointAuthority;
 use murm_sync::JoinedSpace;
-use transport::{P2pandaTransport, PeerID, sync_overlay_topic};
+use murm_sync::{IrohOverlay, sync_overlay_topic};
+use transport::{IrohTransport, PeerID};
 
 use super::{Constitution, ConstitutionExt, ConstitutionRules, ConstitutionStore};
 use crate::moot::GovernedCheckpointAuthority;
@@ -26,7 +27,7 @@ struct ConstitutionSession {
 }
 
 impl ConstitutionSession {
-    async fn join(transport: &P2pandaTransport, store: ConstitutionStore<MemoryBackend>) -> Self {
+    async fn join(transport: &IrohOverlay, store: ConstitutionStore<MemoryBackend>) -> Self {
         let (endpoint, gossip) = transport.sync_parts().expect("constitution sync parts");
         let receiving_store = store.clone();
         let joined = JoinedSpace::join::<_, u64, _, _>(
@@ -56,14 +57,24 @@ async fn late_peer_catches_up_on_accepted_constitution() {
     let bob_provider = Arc::new(InMemoryProvider::from_seed([81; 32]));
     let alice_id = PeerID::from_public_key(alice_provider.master_public_key());
     let bob_id = PeerID::from_public_key(bob_provider.master_public_key());
-    let alice_transport = P2pandaTransport::builder(alice_provider.master_keypair())
+    let alice_transport = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(alice_provider.master_keypair())
+                .bind()
+                .await
+                .expect("bind alice"),
+        ))
         .await
         .expect("bind alice");
-    let bob_transport = P2pandaTransport::builder(bob_provider.master_keypair())
+    let bob_transport = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(bob_provider.master_keypair())
+                .bind()
+                .await
+                .expect("bind bob"),
+        ))
         .await
         .expect("bind bob");
 

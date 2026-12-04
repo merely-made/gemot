@@ -18,7 +18,8 @@ use insigne::delegation::{
 };
 use muniment::MemoryBackend;
 use murm_sync::JoinedSpace;
-use transport::{P2pandaTransport, PeerID, sync_overlay_topic};
+use murm_sync::{IrohOverlay, sync_overlay_topic};
+use transport::{IrohTransport, PeerID};
 
 use super::{MOOT_ACT_ACTION, MOOT_DELEGATION_DOMAIN, MootDelegationExt, MootDelegationStore};
 use crate::moot::constitution::{CapabilityGrant, ConstitutionRules};
@@ -32,7 +33,7 @@ struct DelegationSession {
 }
 
 impl DelegationSession {
-    async fn join(transport: &P2pandaTransport, store: MootDelegationStore<MemoryBackend>) -> Self {
+    async fn join(transport: &IrohOverlay, store: MootDelegationStore<MemoryBackend>) -> Self {
         let (endpoint, gossip) = transport.sync_parts().expect("delegation sync parts");
         let receiving_store = store.clone();
         let joined = JoinedSpace::join::<_, u64, _, _>(
@@ -58,14 +59,24 @@ async fn late_peer_catches_up_on_independent_delegation() {
     let bob_transport_identity = Arc::new(InMemoryProvider::from_seed([41; 32]));
     let alice_id = PeerID::from_public_key(alice_transport_identity.master_public_key());
     let bob_id = PeerID::from_public_key(bob_transport_identity.master_public_key());
-    let alice_transport = P2pandaTransport::builder(alice_transport_identity.master_keypair())
+    let alice_transport = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(alice_transport_identity.master_keypair())
+                .bind()
+                .await
+                .expect("bind alice"),
+        ))
         .await
         .expect("bind alice");
-    let bob_transport = P2pandaTransport::builder(bob_transport_identity.master_keypair())
+    let bob_transport = IrohOverlay::builder()
         .gossip()
-        .bind()
+        .mount(Arc::new(
+            IrohTransport::builder(bob_transport_identity.master_keypair())
+                .bind()
+                .await
+                .expect("bind bob"),
+        ))
         .await
         .expect("bind bob");
 

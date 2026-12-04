@@ -20,7 +20,8 @@ use std::{
 };
 use tokio::time::Instant;
 use transport::i2p::{Bridge, I2pAddress, Key};
-use transport::{P2pandaTransport, PeerID};
+use murm_sync::IrohOverlay;
+use transport::{IrohTransport, PeerID};
 
 fn wall() -> Option<u64> {
     u64::try_from(
@@ -93,7 +94,7 @@ pub fn run(config: Config) -> Result<(), &'static str> {
             config.pool.clone(),Arc::new(move ||read_keys.read().unwrap_or_else(|p|p.into_inner()).clone()))
             .map_err(|_|"pool policy refused")?;
         let control_key=retained.derived_keypair(&control).map_err(|_|"control key unavailable")?;
-        let carrier=P2pandaTransport::builder_for(&control_key).gossip().bind().await.map_err(|_|"control endpoint unavailable")?;
+        let carrier=IrohOverlay::builder().gossip().mount(Arc::new(IrohTransport::builder_for(&control_key).bind().await.map_err(|_|"control endpoint unavailable")?)).await.map_err(|_|"control endpoint unavailable")?;
         let result=async {
             let (endpoint,gossip)=carrier.sync_parts().ok_or("control sync unavailable")?;
             let lanes=moot.join_lanes(endpoint.clone(),gossip.clone()).await.map_err(|_|"moot lanes unavailable")?;

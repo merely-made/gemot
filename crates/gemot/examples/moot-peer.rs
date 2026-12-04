@@ -36,7 +36,8 @@ use identity::{Ed25519Keypair, IdentityProvider, InMemoryProvider};
 use p2panda_core::{Hash, Operation};
 use murm_sync::JoinedSpace;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use transport::P2pandaTransport;
+use murm_sync::IrohOverlay;
+use transport::IrohTransport;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -124,7 +125,7 @@ fn parse_args() -> Result<(Mode, Vec<String>), String> {
 }
 
 async fn connect_ticket(
-    transport: &P2pandaTransport,
+    transport: &IrohOverlay,
     moot_id: [u8; 32],
     ticket: &str,
 ) -> Result<(), String> {
@@ -133,7 +134,7 @@ async fn connect_ticket(
         .await
         .map_err(|e| format!("bad ticket: {e}"))?;
     transport
-        .set_topics(peer, &[transport::sync_overlay_topic(moot_id)])
+        .set_topics(peer, &[murm_sync::sync_overlay_topic(moot_id)])
         .await
         .map_err(|e| format!("set topics: {e}"))?;
     println!("connected peer {}", hex8(&peer.to_bytes()));
@@ -178,12 +179,16 @@ async fn main() -> Result<(), String> {
         .map_err(|e| format!("derive author key: {e}"))?;
     let me = author_kp.public_key().to_bytes();
 
+    let carrier = IrohTransport::builder(provider.master_keypair())
+        .bind()
+        .await
+        .map_err(|e| format!("bind transport: {e}"))?;
     let transport = Arc::new(
-        P2pandaTransport::builder(provider.master_keypair())
+        IrohOverlay::builder()
             .gossip()
-            .bind()
+            .mount(Arc::new(carrier))
             .await
-            .map_err(|e| format!("bind transport: {e}"))?,
+            .map_err(|e| format!("mount overlay: {e}"))?,
     );
     let ticket = transport
         .ticket()
