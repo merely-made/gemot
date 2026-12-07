@@ -24,14 +24,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use portolan::{Container, GraphLog, Relation, WriterId};
 use insigne::DerivedKeyAttestation;
 use muniment::{Backend, WriteOp};
-use murm_sync::{CarrierHandle, Gossip, JoinedSpace, StreamSession, StreamSync, StreamSyncLimits};
+use murm_sync::{JoinedSpace, PeerSource, SpaceHost, StreamSession, StreamSync};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::operation::validate_operation;
 use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic};
 use personae::IdentityProvider;
+use portolan::{Container, GraphLog, Relation, WriterId};
 use serde::{Deserialize, Serialize};
 use stickleback::{
     Admission, DataKeyring, GroupCiphertext, GroupCryptoError, GroupSecretId, JoinError,
@@ -66,7 +66,7 @@ pub enum GraphEncryption {
 pub struct EncryptedCommonsExt {
     /// Required, so a plaintext header never decodes as an encrypted one.
     pub encryption: GraphEncryption,
-    /// The container's stable id, and the LogSync topic.
+    /// The container's stable id, and the space sync topic.
     pub container: [u8; 32],
     /// Operation ids at the observed per-author frontier, readable before
     /// decryption so causal checks and ordering need no keys.
@@ -326,11 +326,11 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
     /// Both peers must select the same container. The caller must authorize
     /// the peer to read that container before running the session.
     /// Received records use the same admission and parking as [`Self::accept`].
-    pub fn stream_sync(&self, limits: StreamSyncLimits) -> impl StreamSession + '_ {
+    /// The lane that runs it supplies the bounds.
+    pub fn stream_sync(&self) -> impl StreamSession + '_ {
         StreamSync::<_, u64, EncryptedCommonsExt, _>::new(
             self.container,
             self.sync_store(),
-            limits,
             move |operation| async move { self.accept(&operation).await.unwrap_or(false) },
         )
     }
@@ -344,18 +344,18 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
     /// the live lane.
     pub async fn join(
         &self,
-        endpoint: CarrierHandle,
-        gossip: Gossip,
+        host: &SpaceHost,
+        peers: &impl PeerSource,
     ) -> Result<JoinedSpace<EncryptedCommonsExt>, JoinError> {
         let accept_store = self.store.clone();
         let container = self.container;
         let keys = self.keys.clone();
         let parking = self.parking.clone();
         JoinedSpace::join::<_, u64, _, _>(
+            host,
+            peers,
             lane_id(COMMONS_ENCRYPTED_GRAPH_LANE, container),
             self.sync_store(),
-            endpoint,
-            gossip,
             container,
             move |operation: Operation<EncryptedCommonsExt>| {
                 let store = accept_store.clone();

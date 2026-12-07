@@ -6,7 +6,7 @@
 
 //! The Moot's live lane set, joined as one act.
 //!
-//! A Moot replicates over seven independent LogSync lanes — constitution,
+//! A Moot replicates over seven independent space sync lanes — constitution,
 //! delegation, membership, records, standing, Tulpa, and FLORA — all subscribing to the Moot id
 //! as their sync topic and each carrying its own extension type and accept
 //! path. Joining them one by one is the ceremony every host would repeat;
@@ -20,9 +20,9 @@
 use std::sync::{Arc, Mutex};
 
 use muniment::Backend;
+use murm_sync::{JoinedSpace, PeerSource, SpaceHost, SyncStatus};
 use p2panda_core::Operation;
 use stickleback::{JoinError, lane_id};
-use murm_sync::{CarrierHandle, Gossip, JoinedSpace, SyncStatus};
 
 use super::MootGroupExt;
 use super::constitution::ConstitutionExt;
@@ -30,8 +30,8 @@ use super::delegation::MootDelegationExt;
 use super::flora::FloraExt;
 use super::records::{MootExt, MootLogId};
 use super::service::Moot;
-use mien::StandingExt;
 use super::tulpa::TulpaExt;
+use mien::StandingExt;
 
 /// Lane kinds, one spelling each, so both peers derive identical protocol ids.
 pub const GEMOT_CONSTITUTION_LANE: &str = "gemot/constitution/v1";
@@ -132,17 +132,17 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
     /// enforces for local authoring and drop import.
     pub async fn join_lanes(
         &self,
-        endpoint: CarrierHandle,
-        gossip: Gossip,
+        host: &SpaceHost,
+        peers: &impl PeerSource,
     ) -> Result<MootLanes, JoinError> {
         let moot = self.moot_id().0;
 
         let governance = self.governance().clone();
         let constitution = JoinedSpace::join::<_, u64, _, _>(
+            host,
+            peers,
             lane_id(GEMOT_CONSTITUTION_LANE, moot),
             self.governance().sync_store(),
-            endpoint.clone(),
-            gossip.clone(),
             moot,
             move |operation: Operation<ConstitutionExt>| {
                 let governance = governance.clone();
@@ -153,10 +153,10 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
 
         let delegations = self.delegation_store().clone();
         let delegation = JoinedSpace::join::<_, u64, _, _>(
+            host,
+            peers,
             lane_id(GEMOT_DELEGATION_LANE, moot),
             self.delegation_store().sync_store(),
-            endpoint.clone(),
-            gossip.clone(),
             moot,
             move |operation: Operation<MootDelegationExt>| {
                 let store = delegations.clone();
@@ -167,10 +167,10 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
 
         let members = self.membership_store().clone();
         let membership = JoinedSpace::join::<_, u64, _, _>(
+            host,
+            peers,
             lane_id(GEMOT_MEMBERSHIP_LANE, moot),
             self.membership_store().sync_store(),
-            endpoint.clone(),
-            gossip.clone(),
             moot,
             move |operation: Operation<MootGroupExt>| {
                 let store = members.clone();
@@ -181,10 +181,10 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
 
         let objects = self.object_store().clone();
         let records = JoinedSpace::join::<_, MootLogId, _, _>(
+            host,
+            peers,
             lane_id(GEMOT_RECORDS_LANE, moot),
             self.object_store().sync_store(),
-            endpoint.clone(),
-            gossip.clone(),
             moot,
             move |operation: Operation<MootExt>| {
                 let store = objects.clone();
@@ -195,10 +195,10 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
 
         let standing_store = self.standing_store().clone();
         let standing = JoinedSpace::join::<_, u64, _, _>(
+            host,
+            peers,
             lane_id(GEMOT_STANDING_LANE, moot),
             self.standing_store().sync_store(),
-            endpoint.clone(),
-            gossip.clone(),
             moot,
             move |operation: Operation<StandingExt>| {
                 let store = standing_store.clone();
@@ -209,10 +209,10 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
 
         let tulpa_store = self.tulpa_store().clone();
         let tulpa = JoinedSpace::join::<_, u64, _, _>(
+            host,
+            peers,
             lane_id(GEMOT_TULPA_LANE, moot),
             self.tulpa_store().sync_store(),
-            endpoint.clone(),
-            gossip.clone(),
             moot,
             move |operation: Operation<TulpaExt>| {
                 let store = tulpa_store.clone();
@@ -223,10 +223,10 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
 
         let flora_store = self.flora_store().clone();
         let flora = JoinedSpace::join::<_, u64, _, _>(
+            host,
+            peers,
             lane_id(GEMOT_FLORA_LANE, moot),
             self.flora_store().sync_store(),
-            endpoint,
-            gossip,
             moot,
             move |operation: Operation<FloraExt>| {
                 let store = flora_store.clone();

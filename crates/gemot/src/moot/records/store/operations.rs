@@ -244,7 +244,7 @@ impl<B: Backend + Clone> MootStore<B> {
     }
 
     /// Import a verified plaintext/public Moot drop through the same admission
-    /// policy and atomic processor used by authoring and LogSync.
+    /// policy and atomic processor used by authoring and space sync.
     pub async fn import_plain_drop<R: Read>(
         &self,
         moot_id: [u8; 32],

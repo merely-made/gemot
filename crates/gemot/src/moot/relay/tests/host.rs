@@ -484,14 +484,14 @@ async fn scoped_operator_endpoints_replicate_existing_encrypted_pool_records() {
             .attest_derived_key(&control_salt(POOL, DEVICE_B))
             .unwrap(),
     };
-    let (endpoint, gossip) = left.sync_parts().unwrap();
+    let (endpoint, gossip) = left.space_parts().unwrap();
     let first = source_pool
-        .join_with_control_peers(endpoint, gossip, Arc::new(|| 10), vec![right_peer])
+        .join_with_control_peers(&endpoint, &gossip, Arc::new(|| 10), vec![right_peer])
         .await
         .unwrap();
-    let (endpoint, gossip) = right.sync_parts().unwrap();
+    let (endpoint, gossip) = right.space_parts().unwrap();
     let second = replica
-        .join_with_control_peers(endpoint, gossip, Arc::new(|| 10), vec![left_peer])
+        .join_with_control_peers(&endpoint, &gossip, Arc::new(|| 10), vec![left_peer])
         .await
         .unwrap();
     left.add_peer_ticket(&right.ticket().await.unwrap())

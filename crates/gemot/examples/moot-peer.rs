@@ -33,10 +33,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gemot::moot::{MootEvent, MootExt, MootLogId, MootRoster, MootStoreFile, verify};
 use identity::{Ed25519Keypair, IdentityProvider, InMemoryProvider};
-use p2panda_core::{Hash, Operation};
-use murm_sync::JoinedSpace;
-use tokio::io::{AsyncBufReadExt, BufReader};
 use murm_sync::IrohOverlay;
+use murm_sync::JoinedSpace;
+use p2panda_core::{Hash, Operation};
+use tokio::io::{AsyncBufReadExt, BufReader};
 use transport::IrohTransport;
 
 fn now_ms() -> u64 {
@@ -109,7 +109,7 @@ fn parse_args() -> Result<(Mode, Vec<String>), String> {
             let name = args.get(1).ok_or(usage)?.clone();
             let charter = args[2..].join(" ");
             Mode::Declare { name, charter }
-        },
+        }
         Some("join") => Mode::Join {
             name: args.get(1).ok_or(usage)?.clone(),
         },
@@ -237,17 +237,17 @@ async fn main() -> Result<(), String> {
     let store = MootStoreFile::at_path(store_path).map_err(|e| format!("store: {e}"))?;
 
     let (endpoint, gossip) = transport
-        .sync_parts()
+        .space_parts()
         .ok_or_else(|| "transport has no sync parts (gossip not enabled?)".to_string())?;
-    // Host-composed pump: join the moot-object LogSync session via the shared
+    // Host-composed pump: join the moot-object space sync session via the shared
     // `JoinedSpace` (session + live-publish lane + drain, drop-ordered).
     // gemot owns no p2panda-net; the host wires the pump.
     let accept_store = store.clone();
     let joined: JoinedSpace<MootExt> = JoinedSpace::join::<_, MootLogId, _, _>(
+        &endpoint,
+        &gossip,
         stickleback::lane_id("gemot/records/v1", moot_id),
         store.sync_store(),
-        endpoint,
-        gossip,
         moot_id,
         move |op: Operation<MootExt>| {
             let store = accept_store.clone();
@@ -277,7 +277,7 @@ async fn main() -> Result<(), String> {
                 .map_err(|e| format!("declare: {e}"))?;
             joined.publish(op).map_err(|e| e.to_string())?;
             println!("declared.");
-        },
+        }
         Mode::Join { name } => {
             let op = store
                 .author(
@@ -292,7 +292,7 @@ async fn main() -> Result<(), String> {
                 .map_err(|e| format!("join: {e}"))?;
             joined.publish(op).map_err(|e| e.to_string())?;
             println!("joined.");
-        },
+        }
         Mode::Share {
             manifest_id,
             schema_id,
@@ -313,8 +313,8 @@ async fn main() -> Result<(), String> {
                 .map_err(|e| format!("share: {e}"))?;
             joined.publish(op).map_err(|e| e.to_string())?;
             println!("shared into the fauna.");
-        },
-        Mode::Show => {},
+        }
+        Mode::Show => {}
     }
 
     // Watch the roster, printing on change, with real sync status.

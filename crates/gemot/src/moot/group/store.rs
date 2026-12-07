@@ -153,7 +153,7 @@ impl MootGroupStore<RedbBackend> {
 }
 
 impl<B: Backend + Clone> MootGroupStore<B> {
-    /// Shared LogSync store surface.
+    /// Shared space sync store surface.
     pub fn sync_store(&self) -> MunimentStore<B, MootGroupExt> {
         self.store.clone()
     }

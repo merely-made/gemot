@@ -45,12 +45,12 @@
 //!   so every peer computing it over the same events + clock agrees.
 //! - [`store`] — the operation store over the muniment substrate (the shared
 //!   `stickleback::MunimentStore` adapter murm and mesh also ride): persists a moot's
-//!   standing operations, exposes the `LogStore` + `TopicStore` LogSync reconciles,
+//!   standing operations, exposes the `LogStore` + `TopicStore` space sync reconciles,
 //!   and folds the moot-wide projection ([`fold_moot`](store::StandingStore::fold_moot),
 //!   every member's log into one ledger). Sync is host-composed after the
 //!   sibling-posture purity split: this crate provides the store, wire-level
-//!   admission, and fold, and the host builds the `LogSync` +
-//!   `murm_sync::SyncedSpace` pump (the test-only `sync` module plays
+//!   admission, and fold, and the host joins the
+//!   `murm_sync::JoinedSpace` pump (the test-only `sync` module plays
 //!   that host for the two-peer convergence tests).
 //! - [`persona_chain`] (Phase 2) — the persona forest over the root-keyed ledger:
 //!   resolves a leaf persona to its chain root + depth, and presents a

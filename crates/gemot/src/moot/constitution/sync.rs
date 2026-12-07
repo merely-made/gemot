@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use identity::{IdentityProvider, InMemoryProvider};
 use muniment::MemoryBackend;
-use stickleback::CheckpointAuthority;
 use murm_sync::JoinedSpace;
 use murm_sync::{IrohOverlay, sync_overlay_topic};
+use stickleback::CheckpointAuthority;
 use transport::{IrohTransport, PeerID};
 
 use super::{Constitution, ConstitutionExt, ConstitutionRules, ConstitutionStore};
@@ -28,13 +28,13 @@ struct ConstitutionSession {
 
 impl ConstitutionSession {
     async fn join(transport: &IrohOverlay, store: ConstitutionStore<MemoryBackend>) -> Self {
-        let (endpoint, gossip) = transport.sync_parts().expect("constitution sync parts");
+        let (endpoint, gossip) = transport.space_parts().expect("constitution sync parts");
         let receiving_store = store.clone();
         let joined = JoinedSpace::join::<_, u64, _, _>(
+            &endpoint,
+            &gossip,
             stickleback::lane_id("gemot/constitution/v1", MOOT),
             store.sync_store(),
-            endpoint,
-            gossip,
             MOOT,
             move |operation| {
                 let store = receiving_store.clone();

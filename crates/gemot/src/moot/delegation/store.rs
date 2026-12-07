@@ -141,7 +141,7 @@ impl MootDelegationStore<RedbBackend> {
 }
 
 impl<B: Backend + Clone> MootDelegationStore<B> {
-    /// Shared LogSync store surface.
+    /// Shared space sync store surface.
     pub fn sync_store(&self) -> MunimentStore<B, MootDelegationExt> {
         self.store.clone()
     }

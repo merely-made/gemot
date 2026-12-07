@@ -9,7 +9,7 @@ use crate::moot::{Moot, MootAuthorizationRequest};
 use identity::{AttestationKeys, IdentityProvider};
 use insigne::DerivedKeyAttestation;
 use muniment::Backend;
-use murm_sync::{AfterHandshakeOutcome, CarrierHandle, Gossip, JoinedSpace, SyncHooks};
+use murm_sync::{AfterHandshakeOutcome, JoinedSpace, PeerSource, SpaceHost, SyncHooks};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic};
 use p2panda_store::topics::TopicStore;
@@ -331,29 +331,29 @@ impl<B: Backend + Clone + Send + Sync + 'static> PoolStore<B> {
     /// Join through the host's existing endpoint and shared validating intake.
     pub async fn join(
         &self,
-        endpoint: CarrierHandle,
-        gossip: Gossip,
+        host: &SpaceHost,
+        space_peers: &impl PeerSource,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     ) -> Result<JoinedSpace<PoolExt>, PoolError> {
-        self.join_inner(endpoint, gossip, clock, None).await
+        self.join_inner(host, space_peers, clock, None).await
     }
 
     /// Join with explicitly attested, operator-private control keys. This strict
     /// profile accepts neither public worker keys nor raw root endpoints.
     pub async fn join_with_control_peers(
         &self,
-        endpoint: CarrierHandle,
-        gossip: Gossip,
+        host: &SpaceHost,
+        space_peers: &impl PeerSource,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
         peers: Vec<super::ControlPeer>,
     ) -> Result<JoinedSpace<PoolExt>, PoolError> {
         let peers = control_bindings(self.config.pool, peers)?;
-        self.join_inner(endpoint, gossip, clock, Some(peers)).await
+        self.join_inner(host, space_peers, clock, Some(peers)).await
     }
     async fn join_inner(
         &self,
-        endpoint: CarrierHandle,
-        gossip: Gossip,
+        host: &SpaceHost,
+        space_peers: &impl PeerSource,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
         control: Option<BTreeMap<[u8; 32], [u8; 32]>>,
     ) -> Result<JoinedSpace<PoolExt>, PoolError> {
@@ -364,10 +364,10 @@ impl<B: Backend + Clone + Send + Sync + 'static> PoolStore<B> {
             control,
         };
         JoinedSpace::join_with_hooks::<_, u64, _, _, _>(
+            host,
+            space_peers,
             stickleback::lane_id(RELAY_POOL_LANE, self.config.coordination),
             self.store.clone(),
-            endpoint,
-            gossip,
             self.config.coordination,
             move |op| {
                 let intake = intake.clone();

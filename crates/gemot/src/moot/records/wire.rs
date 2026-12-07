@@ -10,7 +10,7 @@
 //! event-DAG as a signed `Operation<MootExt>`; the moot id is the signed
 //! addressing extension, so an event for one moot cannot replay into
 //! another; the author signs at its per-author log position, forming a
-//! valid p2panda log LogSync reconciles.
+//! valid p2panda log space sync reconciles.
 
 use identity::Ed25519Keypair;
 use insigne::DerivedKeyAttestation;
@@ -258,12 +258,18 @@ pub fn from_operation(op: &Operation<MootExt>) -> Result<([u8; 32], MootEvent), 
     let event: MootEvent =
         decode_cbor_strict(body.to_bytes().as_slice()).map_err(|_| WireError::Malformed)?;
     if let MootEvent::Workflow { event } = &event {
-        event.validate(op.header.extensions.moot_id)
+        event
+            .validate(op.header.extensions.moot_id)
             .map_err(|_| WireError::Malformed)?;
     }
     if let MootEvent::RetentionCheckpoint { checkpoint } = &event {
-        if checkpoint.snapshot.roster.workflow.iter()
-            .any(|f| !f.verified_for(op.header.extensions.moot_id)) {
+        if checkpoint
+            .snapshot
+            .roster
+            .workflow
+            .iter()
+            .any(|f| !f.verified_for(op.header.extensions.moot_id))
+        {
             return Err(WireError::Malformed);
         }
     }

@@ -34,13 +34,13 @@ struct DelegationSession {
 
 impl DelegationSession {
     async fn join(transport: &IrohOverlay, store: MootDelegationStore<MemoryBackend>) -> Self {
-        let (endpoint, gossip) = transport.sync_parts().expect("delegation sync parts");
+        let (endpoint, gossip) = transport.space_parts().expect("delegation sync parts");
         let receiving_store = store.clone();
         let joined = JoinedSpace::join::<_, u64, _, _>(
+            &endpoint,
+            &gossip,
             stickleback::lane_id("gemot/delegation/v1", MOOT),
             store.sync_store(),
-            endpoint,
-            gossip,
             MOOT,
             move |operation| {
                 let store = receiving_store.clone();

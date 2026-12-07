@@ -17,15 +17,16 @@
 //! per-lane *topics* useless, because topics live inside the sync protocol
 //! while routing happens at the ALPN, before any topic is read.
 //!
-//! The fix is in the p2panda fork: `LogSync::builder().protocol_id(...)`,
-//! surfaced through `JoinedSpace::join`'s required `lane` argument. Every
-//! lane kind sharing an endpoint names itself, scoped to its space id, and
-//! the tests below are the receipt that the combination now converges. The
-//! join-order variant is kept because order was the original symptom: it must
-//! stay green in both orders, not merely in the one that happened to work.
-//!
-//! Upstream p2panda has the same hardcoded id as of 2026-07-31, so this stays
-//! a fork divergence until it is offered upstream.
+//! The first fix was in the p2panda fork: `LogSync::builder().protocol_id(...)`,
+//! surfaced through `JoinedSpace::join`'s required `lane` argument. Since
+//! murm_under_p2mere B4 (decision 43) the host serves one space sync protocol,
+//! `murm/sync/v1`, and the dialer names the lane inside the secured session,
+//! so lanes no longer compete for an ALPN, and joining one lane twice on a
+//! host is refused instead of starving the first. Every lane kind sharing a
+//! host still names itself, scoped to its space id, and the tests below are
+//! the receipt that the combination converges. The join-order variant is kept
+//! because order was the original symptom: it must stay green in both orders,
+//! not merely in the one that happened to work.
 
 use identity::delegation::Issue;
 use std::collections::{BTreeMap, BTreeSet};
@@ -74,13 +75,13 @@ impl BothLanes {
         delegation_first: bool,
     ) -> Self {
         if delegation_first {
-            let (endpoint, gossip) = transport.sync_parts().expect("delegation sync parts");
+            let (endpoint, gossip) = transport.space_parts().expect("delegation sync parts");
             let receiving = delegations.clone();
             let delegation_lane = JoinedSpace::join::<_, u64, _, _>(
+                &endpoint,
+                &gossip,
                 stickleback::lane_id("gemot/delegation/v1", MOOT),
                 delegations.sync_store(),
-                endpoint,
-                gossip,
                 MOOT,
                 move |operation| {
                     let store = receiving.clone();
@@ -89,13 +90,13 @@ impl BothLanes {
             )
             .await
             .expect("delegation join");
-            let (endpoint, gossip) = transport.sync_parts().expect("constitution sync parts");
+            let (endpoint, gossip) = transport.space_parts().expect("constitution sync parts");
             let receiving = constitution.clone();
             let constitution_lane = JoinedSpace::join::<_, u64, _, _>(
+                &endpoint,
+                &gossip,
                 stickleback::lane_id("gemot/constitution/v1", MOOT),
                 constitution.sync_store(),
-                endpoint,
-                gossip,
                 MOOT,
                 move |operation| {
                     let store = receiving.clone();
@@ -112,13 +113,13 @@ impl BothLanes {
             };
         }
 
-        let (endpoint, gossip) = transport.sync_parts().expect("constitution sync parts");
+        let (endpoint, gossip) = transport.space_parts().expect("constitution sync parts");
         let receiving = constitution.clone();
         let constitution_lane = JoinedSpace::join::<_, u64, _, _>(
+            &endpoint,
+            &gossip,
             stickleback::lane_id("gemot/constitution/v1", MOOT),
             constitution.sync_store(),
-            endpoint,
-            gossip,
             MOOT,
             move |operation| {
                 let store = receiving.clone();
@@ -128,13 +129,13 @@ impl BothLanes {
         .await
         .expect("constitution join");
 
-        let (endpoint, gossip) = transport.sync_parts().expect("delegation sync parts");
+        let (endpoint, gossip) = transport.space_parts().expect("delegation sync parts");
         let receiving = delegations.clone();
         let delegation_lane = JoinedSpace::join::<_, u64, _, _>(
+            &endpoint,
+            &gossip,
             stickleback::lane_id("gemot/delegation/v1", MOOT),
             delegations.sync_store(),
-            endpoint,
-            gossip,
             MOOT,
             move |operation| {
                 let store = receiving.clone();
@@ -297,12 +298,12 @@ async fn a_late_peer_catches_up_on_the_whole_lane_set() {
         .await
         .unwrap();
 
-    let (a_endpoint, a_gossip) = alice_transport.sync_parts().unwrap();
-    let _alice_lanes = alice_moot.join_lanes(a_endpoint, a_gossip).await.unwrap();
+    let (a_endpoint, a_gossip) = alice_transport.space_parts().unwrap();
+    let _alice_lanes = alice_moot.join_lanes(&a_endpoint, &a_gossip).await.unwrap();
 
     let bob_moot = Moot::in_memory(super::MootId(MOOT), root_id, retention);
-    let (b_endpoint, b_gossip) = bob_transport.sync_parts().unwrap();
-    let bob_lanes = bob_moot.join_lanes(b_endpoint, b_gossip).await.unwrap();
+    let (b_endpoint, b_gossip) = bob_transport.space_parts().unwrap();
+    let bob_lanes = bob_moot.join_lanes(&b_endpoint, &b_gossip).await.unwrap();
 
     let converged = tokio::time::timeout(Duration::from_secs(30), async {
         loop {

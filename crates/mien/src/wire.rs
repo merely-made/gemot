@@ -9,13 +9,13 @@
 //! Mirrors Murm's `Post` ↔ `Operation<CabalExt>` split: a [`StandingEvent`]
 //! (the logical form the [ledger](super::ledger) folds) rides the synced
 //! event-DAG as a signed `Operation<StandingExt>`, so peers replicate the standing
-//! event log over the same LogSync substrate murm posts use and each computes the
+//! event log over the same space sync substrate murm posts use and each computes the
 //! same projected scores. The moot / space id is the signed addressing extension
 //! (like a `cabal_id`, so an event cannot be replayed into another moot); the
 //! event itself is the CBOR body, bound into the signature via the header's
 //! payload hash. The author signs at its per-author log position
 //! (`seq_num` / `backlink`), exactly as murm posts, so the events form a valid
-//! p2panda log that LogSync reconciles.
+//! p2panda log that space sync reconciles.
 
 use identity::Ed25519Keypair;
 use insigne::DerivedKeyAttestation;
@@ -171,7 +171,7 @@ pub(super) fn authored_from_operation(
                 return Err(WireError::UnsupportedVersion(record.version));
             }
             Ok(record)
-        },
+        }
         Err(_) => {
             let event = decode_cbor_strict(bytes.as_slice()).map_err(|_| WireError::Malformed)?;
             Ok(StandingAuthored {
@@ -179,7 +179,7 @@ pub(super) fn authored_from_operation(
                 event,
                 author_attestation: None,
             })
-        },
+        }
     }
 }
 
@@ -282,7 +282,7 @@ mod tests {
         };
         let op1 = to_operation(&kp, MOOT, &e1, 1, Some(*op0.hash.as_bytes()));
 
-        // The chain satisfies p2panda's own validators, so LogSync accepts it.
+        // The chain satisfies p2panda's own validators, so space sync accepts it.
         assert!(validate_header(&op0.header).is_ok());
         assert!(validate_header(&op1.header).is_ok());
         assert!(validate_backlink(&op0.header, &op1.header).is_ok());

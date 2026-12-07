@@ -197,7 +197,7 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         self.founder
     }
 
-    /// Shared LogSync store surface.
+    /// Shared space sync store surface.
     pub fn sync_store(&self) -> MunimentStore<B, ConstitutionExt> {
         self.store.clone()
     }

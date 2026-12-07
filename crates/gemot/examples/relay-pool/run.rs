@@ -11,6 +11,7 @@ use gemot::moot::relay::{
 use identity::IdentityProvider;
 use murm::relay::DeviceBudget;
 use murm::relay::i2p::{I2pRoute, I2pSession};
+use murm_sync::IrohOverlay;
 use notochord::{RevocationLedger, SecureIdentityPolicy};
 use serde::Serialize;
 use std::{
@@ -20,7 +21,6 @@ use std::{
 };
 use tokio::time::Instant;
 use transport::i2p::{Bridge, I2pAddress, Key};
-use murm_sync::IrohOverlay;
 use transport::{IrohTransport, PeerID};
 
 fn wall() -> Option<u64> {
@@ -96,10 +96,10 @@ pub fn run(config: Config) -> Result<(), &'static str> {
         let control_key=retained.derived_keypair(&control).map_err(|_|"control key unavailable")?;
         let carrier=IrohOverlay::builder().gossip().mount(Arc::new(IrohTransport::builder_for(&control_key).bind().await.map_err(|_|"control endpoint unavailable")?)).await.map_err(|_|"control endpoint unavailable")?;
         let result=async {
-            let (endpoint,gossip)=carrier.sync_parts().ok_or("control sync unavailable")?;
-            let lanes=moot.join_lanes(endpoint.clone(),gossip.clone()).await.map_err(|_|"moot lanes unavailable")?;
+            let (endpoint,gossip)=carrier.space_parts().ok_or("control sync unavailable")?;
+            let lanes=moot.join_lanes(&endpoint,&gossip).await.map_err(|_|"moot lanes unavailable")?;
             let sync_clock=clock.clone();
-            let private=pool.join_with_control_peers(endpoint,gossip,Arc::new(move ||sync_clock().unwrap_or(u64::MAX)),
+            let private=pool.join_with_control_peers(&endpoint,&gossip,Arc::new(move ||sync_clock().unwrap_or(u64::MAX)),
                 config.control_peers.iter().map(|p|p.binding.clone()).collect()).await.map_err(|_|"operator sync refused")?;
             for peer in &config.control_peers {
                 let added=carrier.add_peer_ticket(&peer.ticket).await.map_err(|_|"control peer unavailable")?;

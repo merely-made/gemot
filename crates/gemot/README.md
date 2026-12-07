@@ -61,7 +61,7 @@ a typed `MootOutboundOperation` for the host to publish.
 
 ## Replication
 
-A Moot replicates over seven independent LogSync lanes, all subscribing to the
+A Moot replicates over seven independent space sync lanes, all subscribing to the
 Moot id as topic:
 
 ```text

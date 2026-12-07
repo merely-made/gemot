@@ -7,7 +7,7 @@
 use super::*;
 
 /// M3: two members edit one container **while partitioned**, then
-/// reconverge over real LogSync reconciliation.
+/// reconverge over real space sync reconciliation.
 ///
 /// This is the first time the M1/M2 merge rules are exercised over a lane
 /// rather than a hand-built journal. Both members mint an edge before they
@@ -80,14 +80,14 @@ async fn two_partitioned_members_converge_on_one_container() {
         "and the ids still differ, because the writer half separates them"
     );
 
-    // ── Reconnect: join the space on both sides and let LogSync reconcile. ──
-    let (a_ep, a_gossip) = alice_t.sync_parts().expect("alice sync parts");
+    // ── Reconnect: join the space on both sides and let space sync reconcile. ──
+    let (a_ep, a_gossip) = alice_t.space_parts().expect("alice sync parts");
     let a_store = alice.sync_store();
     let alice_space = JoinedSpace::join::<_, u64, _, _>(
+        &a_ep,
+        &a_gossip,
         stickleback::lane_id(COMMONS_GRAPH_LANE, CONTAINER),
         alice.sync_store(),
-        a_ep,
-        a_gossip,
         CONTAINER,
         move |op| {
             let store = a_store.clone();
@@ -97,13 +97,13 @@ async fn two_partitioned_members_converge_on_one_container() {
     .await
     .expect("alice joins");
 
-    let (b_ep, b_gossip) = bob_t.sync_parts().expect("bob sync parts");
+    let (b_ep, b_gossip) = bob_t.space_parts().expect("bob sync parts");
     let b_store = bob.sync_store();
     let bob_space = JoinedSpace::join::<_, u64, _, _>(
+        &b_ep,
+        &b_gossip,
         stickleback::lane_id(COMMONS_GRAPH_LANE, CONTAINER),
         bob.sync_store(),
-        b_ep,
-        b_gossip,
         CONTAINER,
         move |op| {
             let store = b_store.clone();

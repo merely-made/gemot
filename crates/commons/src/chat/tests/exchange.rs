@@ -119,10 +119,10 @@ async fn two_members_converge_over_real_logsync() {
     .await
     .unwrap();
 
-    let (a_endpoint, a_gossip) = alice_transport.sync_parts().unwrap();
-    let (b_endpoint, b_gossip) = bob_transport.sync_parts().unwrap();
-    let alice_joined = alice.join(a_endpoint, a_gossip).await.unwrap();
-    let bob_joined = bob.join(b_endpoint, b_gossip).await.unwrap();
+    let (a_endpoint, a_gossip) = alice_transport.space_parts().unwrap();
+    let (b_endpoint, b_gossip) = bob_transport.space_parts().unwrap();
+    let alice_joined = alice.join(&a_endpoint, &a_gossip).await.unwrap();
+    let bob_joined = bob.join(&b_endpoint, &b_gossip).await.unwrap();
     tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if alice.projection().await.unwrap().messages.len() == 2
@@ -187,6 +187,8 @@ async fn identical_signed_ciphertext_survives_native_drop_and_reticulum_tcp() {
     let server = ReticulumTransport::builder(server_keypair)
         .alpns(vec![alpn.clone()])
         .interfaces(vec![ReticulumInterface::TcpServer { bind: addr }])
+        // RNS 1.6.0 stamping: a fixture should not wait on announce mining.
+        .network_stamps(transport::NetworkStampPolicy::rns_1_6_0())
         .announce_interval(Duration::from_millis(100))
         .bind()
         .await
@@ -194,6 +196,8 @@ async fn identical_signed_ciphertext_survives_native_drop_and_reticulum_tcp() {
     let client = ReticulumTransport::builder(client_keypair)
         .alpns(vec![alpn.clone()])
         .interfaces(vec![ReticulumInterface::TcpClient { addr }])
+        // RNS 1.6.0 stamping: a fixture should not wait on announce mining.
+        .network_stamps(transport::NetworkStampPolicy::rns_1_6_0())
         .announce_interval(Duration::from_millis(100))
         .connect_timeout(Duration::from_secs(10))
         .bind()

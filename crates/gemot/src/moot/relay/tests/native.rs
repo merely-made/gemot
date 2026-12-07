@@ -292,7 +292,7 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
             pair(relay, &target_carrier).await;
         }
         pair(&first, &second).await;
-        // Real JoinedSpace/LogSync uses ciphertext and the same validating intake.
+        // Real JoinedSpace/space sync uses ciphertext and the same validating intake.
         let replica = PoolStore::new(
             pool.moot.clone(),
             MemoryBackend::new(),
@@ -300,11 +300,14 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
             source(keys),
         )
         .unwrap();
-        let (endpoint, gossip) = first.sync_parts().unwrap();
-        let left = pool.join(endpoint, gossip, Arc::new(|| 10)).await.unwrap();
-        let (endpoint, gossip) = second.sync_parts().unwrap();
+        let (endpoint, gossip) = first.space_parts().unwrap();
+        let left = pool
+            .join(&endpoint, &gossip, Arc::new(|| 10))
+            .await
+            .unwrap();
+        let (endpoint, gossip) = second.space_parts().unwrap();
         let right = replica
-            .join(endpoint, gossip, Arc::new(|| 10))
+            .join(&endpoint, &gossip, Arc::new(|| 10))
             .await
             .unwrap();
         let topic = murm_sync::sync_overlay_topic(pool.config.coordination);
@@ -374,16 +377,30 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
         }
         assert_eq!(offers.candidates(&view)[0].device, DEVICE_A);
         let payload = b"fixture payload known only at authenticated Noise endpoints";
-        let mut stream = open(client.carrier(), first.local_peer_id(), 4, 8).await.unwrap();
+        let mut stream = open(client.carrier(), first.local_peer_id(), 4, 8)
+            .await
+            .unwrap();
         stream.write_all(payload).await.unwrap();
         stream.flush().await.unwrap();
         let mut received = vec![0; payload.len()];
         stream.read_exact(&mut received).await.unwrap();
         assert_eq!(received, payload);
         // The granted pool ceiling can be tighter than the local device slots.
-        assert!(open(client.carrier(), first.local_peer_id(), 4, 8).await.is_err());
-        assert!(open(attacker.carrier(), second.local_peer_id(), 5, 8).await.is_err());
-        assert!(open(client.carrier(), second.local_peer_id(), 4, 9).await.is_err());
+        assert!(
+            open(client.carrier(), first.local_peer_id(), 4, 8)
+                .await
+                .is_err()
+        );
+        assert!(
+            open(attacker.carrier(), second.local_peer_id(), 5, 8)
+                .await
+                .is_err()
+        );
+        assert!(
+            open(client.carrier(), second.local_peer_id(), 4, 9)
+                .await
+                .is_err()
+        );
         first_task.abort();
         let _ = first_task.await;
         offers.failed(DEVICE_A);
@@ -399,7 +416,9 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
             timeout(Duration::from_secs(1), stream.read_u8()).await,
             Ok(Err(_))
         ));
-        let mut failover = open(client.carrier(), second.local_peer_id(), 4, 8).await.unwrap();
+        let mut failover = open(client.carrier(), second.local_peer_id(), 4, 8)
+            .await
+            .unwrap();
         failover.write_all(payload).await.unwrap();
         failover.flush().await.unwrap();
         failover.read_exact(&mut received).await.unwrap();
@@ -413,7 +432,11 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
             timeout(Duration::from_secs(1), failover.read_u8()).await,
             Ok(Err(_))
         ));
-        assert!(open(client.carrier(), second.local_peer_id(), 4, 8).await.is_err());
+        assert!(
+            open(client.carrier(), second.local_peer_id(), 4, 8)
+                .await
+                .is_err()
+        );
         second_task.abort();
         recipient_task.abort();
         let _ = second_task.await;

@@ -469,17 +469,17 @@ impl<B: Backend + Clone> Moot<B> {
         self.moot_id
     }
 
-    /// Constitution lane for host-composed LogSync publication.
+    /// Constitution lane for host-composed space sync publication.
     pub fn constitution_store(&self) -> MunimentStore<B, ConstitutionExt> {
         self.governance.sync_store()
     }
 
-    /// Lower store boundary for host-composed LogSync and native-drop adapters.
+    /// Lower store boundary for host-composed space sync and native-drop adapters.
     pub fn object_store(&self) -> &MootStore<B> {
         &self.objects
     }
 
-    /// Lower store boundary for a host-composed Standing LogSync session.
+    /// Lower store boundary for a host-composed Standing space sync session.
     pub fn standing_store(&self) -> &StandingStore<B> {
         &self.standing
     }
@@ -494,7 +494,7 @@ impl<B: Backend + Clone> Moot<B> {
         &self.flora
     }
 
-    /// Independent delegation lane for host-composed LogSync publication.
+    /// Independent delegation lane for host-composed space sync publication.
     pub fn delegation_store(&self) -> &MootDelegationStore<B> {
         &self.delegations
     }
@@ -504,7 +504,7 @@ impl<B: Backend + Clone> Moot<B> {
         &self.governance
     }
 
-    /// Independent membership lane for host-composed LogSync publication.
+    /// Independent membership lane for host-composed space sync publication.
     pub fn membership_store(&self) -> &MootGroupStore<B> {
         &self.membership
     }

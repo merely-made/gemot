@@ -42,7 +42,6 @@ pub mod pruning;
 
 pub use keys::GroupKeys;
 
-use portolan::{Batch, Container, GraphEdit, GraphLog, Identified, Relation, WriterId};
 use insigne::DerivedKeyAttestation;
 use muniment::Backend;
 use muniment::Journal;
@@ -51,6 +50,7 @@ use p2panda_core::operation::validate_operation;
 use p2panda_core::{Body, Extensions, Hash, Header, Operation, SigningKey, Topic, VerifyingKey};
 use p2panda_store::topics::TopicStore;
 use personae::{IdentityError, IdentityProvider};
+use portolan::{Batch, Container, GraphEdit, GraphLog, Identified, Relation, WriterId};
 use serde::{Deserialize, Serialize};
 use servitor::{AuthorityProvider, Cap, Mode, Subject, cap_path};
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,7 +79,7 @@ pub const MAX_EDITS_PER_BATCH: usize = 1024;
 /// The signed addressing extension: which container this batch edits.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommonsExt {
-    /// The container's stable id, and the LogSync topic.
+    /// The container's stable id, and the space sync topic.
     pub container: [u8; 32],
 }
 
@@ -205,7 +205,7 @@ fn stable_subject<E: GraphHeader>(
 
 /// The shared-graph sync-lane kind, combined with the container id through
 /// `stickleback::lane_id`. Distinct from [`chat::COMMONS_CHAT_LANE`] because
-/// the two replicas are separate LogSync sessions on one endpoint, and the
+/// the two replicas are separate space sync sessions on one endpoint, and the
 /// endpoint routes inbound sync by exactly this identifier.
 pub const COMMONS_GRAPH_LANE: &str = "commons/graph/v1";
 

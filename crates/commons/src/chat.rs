@@ -22,7 +22,7 @@ use crate::{AllowAllAuthority, AuthorityOperation, AuthorityState, CommonsAuthor
 use insigne::DerivedKeyAttestation;
 use muniment::{Backend, MemoryBackend, StoreError, WriteOp};
 use murm_sync::JoinedSpace;
-use murm_sync::{CarrierHandle, Gossip};
+use murm_sync::{PeerSource, SpaceHost};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic, VerifyingKey};
 use p2panda_encryption::data_scheme::GroupSecretId;
@@ -396,8 +396,8 @@ impl ChatReplica<MemoryBackend> {
 impl<B: Backend + Clone + Send + Sync + 'static> ChatReplica<B> {
     pub async fn join(
         &self,
-        endpoint: CarrierHandle,
-        gossip: Gossip,
+        host: &SpaceHost,
+        peers: &impl PeerSource,
     ) -> Result<JoinedSpace<ChatExt>, JoinError> {
         let store = self.sync_store();
         let accept_store = self.store.clone();
@@ -408,10 +408,10 @@ impl<B: Backend + Clone + Send + Sync + 'static> ChatReplica<B> {
         let checkpoint_authority = self.checkpoint_authority.clone();
         let parking = self.parking.clone();
         JoinedSpace::join::<_, u64, _, _>(
+            host,
+            peers,
             stickleback::lane_id(COMMONS_CHAT_LANE, space_id),
             store,
-            endpoint,
-            gossip,
             space_id,
             move |operation: Operation<ChatExt>| {
                 let accept_store = accept_store.clone();

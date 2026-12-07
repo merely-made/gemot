@@ -9,7 +9,7 @@
 //! [`Moot`] is the command and snapshot boundary. Its retained domains are
 //! [`constitution`], [`delegation`], [`group`], [`records`], [`tulpa`], and
 //! [`flora`]; standing lives in the [`mien`] crate.
-//! Hosts may adapt the signed wire/store types for LogSync, but Gemot owns
+//! Hosts may adapt the signed wire/store types for space sync, but Gemot owns
 //! neither a network session nor a UI runtime.
 //!
 //! M1 trust is the ring rule: holding the moot id is membership
@@ -28,7 +28,6 @@ pub mod delegation;
 pub mod flora;
 pub mod group;
 pub mod hosting;
-pub mod workflow;
 mod id;
 /// Cross-lane proof: every lane shares the Moot id as its topic, so the
 /// combination needs its own receipt rather than one-lane-at-a-time ones.
@@ -39,6 +38,7 @@ pub mod records;
 mod service;
 pub mod tulpa;
 pub mod typed_authorization;
+pub mod workflow;
 
 pub use artifact::ArtifactRef;
 pub use constitution::{
@@ -72,10 +72,9 @@ pub use records::{
     GovernedCheckpointAuthority, KeepBound, LogFrontier, Member, MootEvent, MootExt, MootLogId,
     MootRetentionPolicy, MootRoster, MootRosterSnapshot, MootStore, MootStoreError, MootStoreFile,
     PendingCollectionFact, PendingCollectionReason, PolicyRevision, RetentionCheckpoint,
-    SelectionCitation, StoredCheckpoint, WireError, collection_cap,
-    from_operation, membership_commitment, object_identity_salt, stable_author, to_operation,
-    to_operation_seed, to_operation_seed_with_attestation, to_prune_operation,
-    to_prune_operation_seed, verify,
+    SelectionCitation, StoredCheckpoint, WireError, collection_cap, from_operation,
+    membership_commitment, object_identity_salt, stable_author, to_operation, to_operation_seed,
+    to_operation_seed_with_attestation, to_prune_operation, to_prune_operation_seed, verify,
 };
 pub use service::{
     Moot, MootAuthorizationInputs, MootAuthorizationProvider, MootAuthorizationRequest,

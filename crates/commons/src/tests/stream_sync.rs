@@ -6,7 +6,6 @@
 
 use std::net::TcpListener;
 
-use murm_sync::StreamSyncLimits;
 use murm_sync::sync_lane::{SyncLane, SyncLaneError};
 use portolan::EditSpec;
 use stickleback::DataKeyring;
@@ -26,6 +25,8 @@ async fn reticulum_pair(protocol: &Alpn) -> (ReticulumTransport, ReticulumTransp
     let server = ReticulumTransport::builder(server_identity.master_keypair())
         .alpns(vec![protocol.clone()])
         .interfaces(vec![ReticulumInterface::TcpServer { bind: addr }])
+        // RNS 1.6.0 stamping: a fixture should not wait on announce mining.
+        .network_stamps(transport::NetworkStampPolicy::rns_1_6_0())
         .announce_interval(Duration::from_millis(250))
         .bind()
         .await
@@ -33,6 +34,8 @@ async fn reticulum_pair(protocol: &Alpn) -> (ReticulumTransport, ReticulumTransp
     let client = ReticulumTransport::builder(client_identity.master_keypair())
         .alpns(vec![protocol.clone()])
         .interfaces(vec![ReticulumInterface::TcpClient { addr }])
+        // RNS 1.6.0 stamping: a fixture should not wait on announce mining.
+        .network_stamps(transport::NetworkStampPolicy::rns_1_6_0())
         .announce_interval(Duration::from_millis(250))
         .bind()
         .await
@@ -161,7 +164,6 @@ async fn sync_over_reticulum(
     let client_lane = SyncLane::new(protocol.clone(), 1, SetupLimits::default());
     let alice_peer = PeerID::from_public_key(alice_identity.master_public_key());
     let bob_peer = PeerID::from_public_key(bob_identity.master_public_key());
-    let limits = StreamSyncLimits::default();
     for (identity, expected) in [
         (outsider_identity, None),
         (bob_identity, Some(1)),
@@ -170,11 +172,11 @@ async fn sync_over_reticulum(
         let serve = async {
             let inbound = server.accept(protocol.clone()).await.unwrap();
             server_lane
-                .serve_noise(
+                .serve_noise_accepted(
                     alice_identity.master_keypair(),
-                    inbound.into_stream(),
+                    inbound,
                     |peer| peer == bob_peer,
-                    alice.stream_sync(limits),
+                    alice.stream_sync(),
                 )
                 .await
         };
@@ -183,7 +185,7 @@ async fn sync_over_reticulum(
             server.local_peer_id(),
             identity.master_keypair(),
             alice_peer,
-            bob.stream_sync(limits),
+            bob.stream_sync(),
         );
         let (served, dialed) =
             tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(serve, dial) })

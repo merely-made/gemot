@@ -7,10 +7,10 @@
 //! Two-peer convergence for the moot-object lane.
 //!
 //! After the sibling-posture purity split, gemot no longer owns p2panda-net:
-//! the pump (the LogSync session + the [`murm_sync::SyncedSpace`] drain) is
+//! the pump (the [`murm_sync::JoinedSpace`] sessions and drain) is
 //! **host-composed**, and moot keeps only the store + fold + [`author`]
 //! (sign-and-store; the host publishes). These tests play the host — build the
-//! session over a [`MootStore`], drive it via `SyncedSpace`, and author via
+//! session over a [`MootStore`], drive it via `JoinedSpace`, and author via
 //! [`MootStore::author`] + [`SyncHandle::publish`] — so the moot-object lane's
 //! convergence stays covered without a production `SyncedMootSpace` type.
 //!
@@ -22,9 +22,9 @@ use std::sync::Arc as StdArc;
 use std::time::Duration;
 
 use identity::{Ed25519Keypair, IdentityProvider, InMemoryProvider};
-use p2panda_core::Operation;
 use murm_sync::JoinedSpace;
-use murm_sync::{CarrierHandle, Gossip, IrohOverlay};
+use murm_sync::{IrohOverlay, PeerSource, SpaceHost};
+use p2panda_core::Operation;
 use transport::IrohTransport;
 
 use super::roster::MootRoster;
@@ -33,7 +33,7 @@ use super::wire::{MootEvent, MootExt, MootLogId, verify};
 
 const MOOT: [u8; 32] = [0x6e; 32];
 
-/// A host-composed moot-object session: the joined LogSync session (session +
+/// A host-composed moot-object session: the joined space sync session (session +
 /// live-publish lane + drain) and the store to fold. This is the boilerplate a
 /// real host writes now that the pump lives host-side.
 struct MootSession {
@@ -42,13 +42,13 @@ struct MootSession {
 }
 
 impl MootSession {
-    async fn join(endpoint: CarrierHandle, gossip: Gossip, store: MootStore) -> Self {
+    async fn join(host: &SpaceHost, peers: &impl PeerSource, store: MootStore) -> Self {
         let accept_store = store.clone();
         let joined = JoinedSpace::join::<_, MootLogId, _, _>(
+            host,
+            peers,
             stickleback::lane_id("gemot/records/v1", MOOT),
             store.sync_store(),
-            endpoint,
-            gossip,
             MOOT,
             move |op: Operation<MootExt>| {
                 let store = accept_store.clone();
@@ -127,9 +127,9 @@ async fn two_peers() -> (IrohOverlay, IrohOverlay) {
 }
 
 async fn join(t: &IrohOverlay) -> MootSession {
-    let (ep, gossip) = t.sync_parts().expect("sync parts");
+    let (ep, gossip) = t.space_parts().expect("sync parts");
     let store = MootStore::in_memory();
-    MootSession::join(ep, gossip, store).await
+    MootSession::join(&ep, &gossip, store).await
 }
 
 async fn wait_for_roster(space: &MootSession, pred: impl Fn(&MootRoster) -> bool, what: &str) {
@@ -260,8 +260,8 @@ async fn a_late_joiner_catches_up_on_an_existing_moot() {
         .await
         .unwrap();
 
-    let (ep, gossip) = founder_t.sync_parts().expect("founder sync parts");
-    let _founder_space = MootSession::join(ep, gossip, store).await;
+    let (ep, gossip) = founder_t.space_parts().expect("founder sync parts");
+    let _founder_space = MootSession::join(&ep, &gossip, store).await;
     let friend_space = join(&friend_t).await;
 
     wait_for_roster(

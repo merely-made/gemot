@@ -9,7 +9,7 @@
 //! [`StandingStore`] persists a moot's standing operations through
 //! [`stickleback::MunimentStore`], the shared p2panda-store adapter murm and mesh
 //! also ride: one operation store that doubles as the `LogStore` + `TopicStore`
-//! LogSync reconciles, keyed and folded the same way across all three. One store
+//! space sync reconciles, keyed and folded the same way across all three. One store
 //! of record, one write path ([`insert`](StandingStore::insert)), serving both the
 //! projection ([`fold_moot`](StandingStore::fold_moot)) and sync.
 //!
@@ -120,7 +120,7 @@ impl OperationPolicy<StandingExt> for StandingPolicy {
 
 /// A standing operation store over a muniment backend `B`.
 ///
-/// `Clone` shares the same backend handle, so a clone handed to `LogSync::builder`
+/// `Clone` shares the same backend handle, so a clone handed to `JoinedSpace::join`
 /// reads and writes the same store.
 #[derive(Clone)]
 pub struct StandingStore<B> {
@@ -206,7 +206,7 @@ impl<B: Backend + Clone> StandingStore<B> {
         Ok(operation)
     }
 
-    /// A clone of the underlying store, for `LogSync::builder` (which takes the
+    /// A clone of the underlying store, for `JoinedSpace::join` (which takes the
     /// store by value and reconciles through its trait surface).
     pub fn sync_store(&self) -> MunimentStore<B, StandingExt> {
         self.store.clone()

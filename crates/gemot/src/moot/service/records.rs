@@ -368,7 +368,7 @@ impl<B: Backend + Clone> Moot<B> {
 
     /// Record one Standing fact through the same aggregate command surface.
     /// The receipt can be resolved with [`outbound`](Self::outbound) and
-    /// published by the host on its Standing LogSync handle.
+    /// published by the host on its Standing space sync handle.
     pub async fn record_standing(
         &self,
         actor_seed: [u8; 32],

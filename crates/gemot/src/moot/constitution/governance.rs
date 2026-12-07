@@ -117,7 +117,7 @@ impl MootGovernance<RedbBackend> {
 }
 
 impl<B: Backend + Clone> MootGovernance<B> {
-    /// Shared LogSync store surface for the constitution lane.
+    /// Shared space sync store surface for the constitution lane.
     pub fn sync_store(
         &self,
     ) -> stickleback::MunimentStore<B, crate::moot::constitution::ConstitutionExt> {
