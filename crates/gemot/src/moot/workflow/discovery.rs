@@ -108,18 +108,18 @@ impl SignedCatalogueAdvertisement {
             return Err("advertisement provider mismatch".into());
         }
         let salt = salt(advertisement.collection.collection.moot_id);
-        let key = identity.derive_keypair(&salt).map_err(|e| e.to_string())?;
-        let signature = key
-            .sign(&Self::message(&advertisement)?)
-            .to_bytes()
-            .to_vec();
+        // Signed where the provider keeps the key (dramatis persona document
+        // D92).
+        let (signer, signature) = identity
+            .sign_derived(&salt, &Self::message(&advertisement)?)
+            .map_err(|e| e.to_string())?;
         Ok(Self {
             advertisement,
-            signer: key.public_key().to_bytes(),
+            signer,
             attestation: identity
                 .attest_derived_key(&salt)
                 .map_err(|e| e.to_string())?,
-            signature,
+            signature: signature.to_vec(),
         })
     }
     pub fn verify(&self, moot: RecordId, now: u64, max_lifetime_ms: u64) -> Result<(), String> {

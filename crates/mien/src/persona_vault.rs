@@ -46,9 +46,10 @@ pub fn standing_persona_key(
     provider: &dyn IdentityProvider,
     persona_id: &[u8],
 ) -> Result<PersonaKey, IdentityError> {
+    // The public half only; nothing is released (dramatis persona document D92).
     Ok(PersonaKey(
-        persona_keypair(provider, persona_id)?
-            .public_key()
+        provider
+            .derived_public_key(&persona_salt(persona_id))?
             .to_bytes(),
     ))
 }

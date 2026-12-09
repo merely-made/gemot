@@ -163,15 +163,17 @@ impl PoolContribution {
         expires_at_ms: u64,
     ) -> Result<Self, PoolError> {
         let salt = device_salt(pool, device);
+        // The public half only; nothing is released (dramatis persona
+        // document D92).
         let key = identity
-            .derive_keypair(&salt)
+            .derived_public_key(&salt)
             .map_err(|_| PoolError::Invalid)?;
         let device_attestation = identity
             .attest_derived_key(&salt)
             .map_err(|_| PoolError::Invalid)?;
         Ok(Self {
             device,
-            service_key: key.public_key().to_bytes(),
+            service_key: key.to_bytes(),
             device_attestation,
             max_bytes,
             bytes_per_second,
