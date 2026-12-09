@@ -50,7 +50,7 @@ use p2panda_core::operation::validate_operation;
 use p2panda_core::{Body, Extensions, Hash, Header, Operation, SigningKey, Topic, VerifyingKey};
 use p2panda_store::topics::TopicStore;
 use personae::{IdentityError, IdentityProvider};
-use portolan::{Batch, Container, GraphEdit, GraphLog, Identified, Relation, WriterId};
+use periplus::{Batch, Container, GraphEdit, GraphLog, Identified, Relation, WriterId};
 use serde::{Deserialize, Serialize};
 use servitor::{AuthorityProvider, Cap, Mode, Subject, cap_path};
 use std::collections::{BTreeMap, BTreeSet};

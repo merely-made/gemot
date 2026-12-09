@@ -7,7 +7,7 @@
 use std::net::TcpListener;
 
 use murm_sync::sync_lane::{SyncLane, SyncLaneError};
-use portolan::EditSpec;
+use periplus::EditSpec;
 use stickleback::DataKeyring;
 use transport::security::SetupLimits;
 use transport::{Alpn, ReticulumInterface, ReticulumTransport, Transport};

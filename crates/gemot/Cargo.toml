@@ -119,7 +119,7 @@ tokio-stream = "0.1"
 tempfile = "3"
 rcgen = "0.14"
 
-[dev-dependencies.portolan]
+[dev-dependencies.periplus]
 workspace = true
 
 [dev-dependencies.transport]

@@ -5,8 +5,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use portolan::taxonomy::{Recognized, RelationClass};
-use portolan::{Author, EdgeId, FacetId};
+use periplus::taxonomy::{Recognized, RelationClass};
+use periplus::{Author, EdgeId, FacetId};
 use gemot::moot::constitution::{CapabilityGrant, ConstitutionRules};
 use gemot::moot::{MOOT_ACT_ACTION, MOOT_DELEGATION_DOMAIN, MootAuthority, MootDelegations};
 use insigne::delegation::{

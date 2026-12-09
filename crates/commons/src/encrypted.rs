@@ -31,7 +31,7 @@ use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::operation::validate_operation;
 use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic};
 use personae::IdentityProvider;
-use portolan::{Container, GraphLog, Relation, WriterId};
+use periplus::{Container, GraphLog, Relation, WriterId};
 use serde::{Deserialize, Serialize};
 use stickleback::{
     Admission, DataKeyring, GroupCiphertext, GroupCryptoError, GroupSecretId, JoinError,

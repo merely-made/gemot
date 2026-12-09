@@ -20,7 +20,7 @@ features = [
     "verify",
 ]
 
-[dependencies.portolan]
+[dependencies.periplus]
 workspace = true
 
 [dependencies.muniment]

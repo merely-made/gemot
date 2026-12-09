@@ -61,7 +61,7 @@ path = "crates/mien"
 git = "https://github.com/merely-made/eidetic.git"
 branch = "main"
 
-[workspace.dependencies.portolan]
+[workspace.dependencies.periplus]
 git = "https://github.com/merely-made/eidetic.git"
 branch = "main"
 

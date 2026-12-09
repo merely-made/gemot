@@ -14,7 +14,7 @@ use insigne::delegation::{
     SignedDelegationCertificate, SignedDelegationRevocation,
 };
 use mien::gate::StandingFacts;
-use portolan::{Container, EditSpec, GraphLog, Relation};
+use periplus::{Container, EditSpec, GraphLog, Relation};
 use servitor::cap::ScopePath;
 use servitor::{Gate, GateError};
 

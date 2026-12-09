@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use muniment::MemoryBackend;
-use portolan::Author;
+use periplus::Author;
 use servitor::{Cap, Mode, Subject};
 use stickleback::{GroupSecretId, decode_operation_record, operation_record};
 
