@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use std::sync::Arc;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn retained_authority_reprojects_pending_effective_and_revoked() {
@@ -44,8 +45,8 @@ async fn retained_authority_reprojects_pending_effective_and_revoked() {
 /// has no input to the decision, and neither does a session or carrier.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn gemot_delegation_reprojects_retained_write_and_revocation() {
-    let root = InMemoryProvider::from_seed([0x71; 32]);
-    let writer = InMemoryProvider::from_seed([0x72; 32]);
+    let root = Arc::new(InMemoryProvider::from_seed([0x71; 32]));
+    let writer = Arc::new(InMemoryProvider::from_seed([0x72; 32]));
     let capability = commons_write_capability(CONTAINER);
     let rules = gemot_rules(&root, cap_path(&capability));
     let delegation = issue_gemot_delegation(&root, &writer, cap_path(&capability), Some(900), 1);
@@ -58,7 +59,8 @@ async fn gemot_delegation_reprojects_retained_write_and_revocation() {
             .expect("live delegation is admitted")
     );
 
-    let mut author = Replica::for_identity(MemoryBackend::new(), CONTAINER, &writer).unwrap();
+    let mut author =
+        Replica::for_identity(MemoryBackend::new(), CONTAINER, writer.clone()).unwrap();
     let operation = author
         .edit(|graph| {
             graph.insert_node(&Author::new("turnstone"), Container::new("retained"));
@@ -116,8 +118,8 @@ async fn gemot_delegation_reprojects_retained_write_and_revocation() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn gemot_expired_unrelated_and_insufficient_delegations_stay_pending() {
-    let root = InMemoryProvider::from_seed([0x81; 32]);
-    let writer = InMemoryProvider::from_seed([0x82; 32]);
+    let root = Arc::new(InMemoryProvider::from_seed([0x81; 32]));
+    let writer = Arc::new(InMemoryProvider::from_seed([0x82; 32]));
     let capability = commons_write_capability(CONTAINER);
     let needed = cap_path(&capability);
     let mut author = Replica::new(MemoryBackend::new(), CONTAINER, [0x82; 32]);
@@ -187,10 +189,10 @@ async fn gemot_expired_unrelated_and_insufficient_delegations_stay_pending() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_derived_writer_is_bound_to_its_personae_root() {
-    let root = InMemoryProvider::from_seed([0xa7; 32]);
+    let root = Arc::new(InMemoryProvider::from_seed([0xa7; 32]));
     let author = Author::new("ui");
-    let mut origin =
-        Replica::for_identity(MemoryBackend::new(), CONTAINER, &root).expect("bind identity");
+    let mut origin = Replica::for_identity(MemoryBackend::new(), CONTAINER, root.clone())
+        .expect("bind identity");
     let operation = origin
         .edit(|graph| {
             graph.insert_node(&author, Container::new("derived"));
@@ -248,7 +250,7 @@ fn a_replica_rejects_an_attestation_for_another_derived_writer() {
         writer: InMemoryProvider::from_seed([0xc1; 32]),
         attester: InMemoryProvider::from_seed([0xc2; 32]),
     };
-    let error = Replica::for_identity(MemoryBackend::new(), CONTAINER, &identity)
+    let error = Replica::for_identity(MemoryBackend::new(), CONTAINER, Arc::new(identity))
         .err()
         .expect("cross-wired identity must fail closed");
     assert!(matches!(error, ReplicaIdentityError::WriterMismatch));

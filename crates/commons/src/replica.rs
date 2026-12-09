@@ -14,16 +14,13 @@ impl<B: Backend + Clone + Send + Sync + 'static> Replica<B> {
     /// Product hosts with a Personae identity should use [`Self::for_identity`]
     /// so the wire record carries the root binding.
     pub fn new(backend: B, container: [u8; 32], signing_seed: [u8; 32]) -> Self {
-        let writer = WriterId(
-            *SigningKey::from_bytes(&signing_seed)
-                .verifying_key()
-                .as_bytes(),
-        );
+        let signer = seed_writer(signing_seed);
+        let writer = WriterId(signer.public_key());
         Self {
             store: MunimentStore::new(backend),
             container,
             writer,
-            signing_seed,
+            signer,
             writer_attestation: None,
         }
     }
@@ -34,17 +31,17 @@ impl<B: Backend + Clone + Send + Sync + 'static> Replica<B> {
     /// carries the master-signed attestation, so authority is evaluated against
     /// the stable Personae root while edge ids remain scoped to the derived
     /// writer key.
-    pub fn for_identity<P: IdentityProvider + ?Sized>(
+    pub fn for_identity(
         backend: B,
         container: [u8; 32],
-        identity: &P,
+        identity: Arc<dyn IdentityProvider>,
     ) -> Result<Self, ReplicaIdentityError> {
-        let (writer, signing_seed, writer_attestation) = derived_writer(identity, container)?;
+        let (writer, signer, writer_attestation) = derived_writer(identity, container)?;
         Ok(Self {
             store: MunimentStore::new(backend),
             container,
             writer,
-            signing_seed,
+            signer,
             writer_attestation: Some(writer_attestation),
         })
     }
@@ -100,19 +97,17 @@ impl<B: Backend + Clone + Send + Sync + 'static> Replica<B> {
         edit: impl FnOnce(&mut GraphLog<Container, Relation>),
     ) -> Result<Operation<CommonsExt>, ReplicaError> {
         let records = load_plaintext_records(&self.store, self.container).await?;
-        let author = *SigningKey::from_bytes(&self.signing_seed)
-            .verifying_key()
-            .as_bytes();
+        let author = self.signer.public_key();
         let authored = author_batch(&records, self.writer, author, edit)?;
-        let op = to_operation_with_attestation(
-            self.signing_seed,
+        let op = writer_operation(
+            &self.signer,
             self.container,
             &authored.batch,
             authored.parents,
             authored.seq_num,
             authored.backlink,
             self.writer_attestation.clone(),
-        );
+        )?;
         self.accept(&op).await?;
         Ok(op)
     }

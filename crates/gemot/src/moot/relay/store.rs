@@ -11,7 +11,7 @@ use insigne::DerivedKeyAttestation;
 use muniment::Backend;
 use murm_sync::{AfterHandshakeOutcome, JoinedSpace, PeerSource, SpaceHost, SyncHooks};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
-use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic};
+use p2panda_core::{Body, Hash, Header, Operation, Topic};
 use p2panda_store::topics::TopicStore;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -275,11 +275,12 @@ impl<B: Backend + Clone> PoolStore<B> {
             .map(|op| CausalEntry::from_operation(op, 0u64, op.header.extensions.parents.clone()))
             .collect();
         let salt = record_salt(self.config.pool, &event);
-        let signer = identity
-            .derive_keypair(&salt)
-            .map_err(|_| PoolError::Invalid)?;
-        let (seq_num, backlink) = author_head(&entries, signer.public_key().to_bytes(), &0)
-            .map_err(|_| PoolError::Invalid)?;
+        let writer = identity
+            .derived_public_key(&salt)
+            .map_err(|_| PoolError::Invalid)?
+            .to_bytes();
+        let (seq_num, backlink) =
+            author_head(&entries, writer, &0).map_err(|_| PoolError::Invalid)?;
         let parents = complete_frontier(&entries).map_err(|_| PoolError::Invalid)?;
         let record = Record {
             moot: self.config.moot.0,
@@ -294,18 +295,27 @@ impl<B: Backend + Clone> PoolStore<B> {
             .seal_random(&plain)
             .map_err(|_| PoolError::Invalid)?;
         let body = encode_cbor(&envelope).map_err(|_| PoolError::Invalid)?;
-        let header = Header::builder()
-            .body(&body)
-            .seq_num(seq_num)
-            .backlink(backlink.map(Hash::from))
-            .build(
-                &SigningKey::from_bytes(&signer.to_seed()),
-                PoolExt {
-                    version: 1,
-                    pool: self.config.pool,
-                    parents,
-                },
-            );
+        // Signed where `identity` keeps the key (dramatis persona document D92).
+        let sign = |bytes: &[u8]| {
+            identity
+                .sign_derived(&salt, bytes)
+                .map(|(_, signature)| signature)
+                .map_err(|error| error.to_string())
+        };
+        let header = stickleback::sign_elsewhere(
+            Header::builder()
+                .body(&body)
+                .seq_num(seq_num)
+                .backlink(backlink.map(Hash::from)),
+            PoolExt {
+                version: 1,
+                pool: self.config.pool,
+                parents,
+            },
+            writer,
+            sign,
+        )
+        .map_err(|_| PoolError::Invalid)?;
         let op = Operation {
             hash: header.hash(),
             header,

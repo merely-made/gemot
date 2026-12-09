@@ -19,13 +19,12 @@ impl<B: Backend + Clone> ChatReplica<B> {
         keys: impl Into<GroupKeys>,
     ) -> Self {
         debug_assert_eq!(COMMONS_CHAT_PROFILE.mode, GroupEncryptionMode::Data);
-        let stable_author = *SigningKey::from_bytes(&signing_seed)
-            .verifying_key()
-            .as_bytes();
+        let signer = crate::seed_writer(signing_seed);
+        let stable_author = signer.public_key();
         Self {
             store: MunimentStore::new(backend),
             space_id,
-            signing_seed,
+            signer,
             stable_author,
             author_attestation: None,
             keys: keys.into(),
@@ -39,30 +38,32 @@ impl<B: Backend + Clone> ChatReplica<B> {
     /// Every authored encrypted record carries the root attestation. Admission
     /// verifies it against the operation signer and projection exposes the
     /// stable root as the message author.
-    pub fn for_identity<P: IdentityProvider + ?Sized>(
+    pub fn for_identity(
         backend: B,
         space_id: [u8; 32],
-        identity: &P,
+        identity: Arc<dyn IdentityProvider>,
         keys: impl Into<GroupKeys>,
     ) -> Result<Self, ChatReplicaIdentityError> {
         debug_assert_eq!(COMMONS_CHAT_PROFILE.mode, GroupEncryptionMode::Data);
         let salt = chat_identity_salt(space_id);
-        let keypair = identity.derive_keypair(&salt)?;
         let author_attestation = identity.attest_derived_key(&salt)?;
+        let master = identity.master_public_key().to_bytes();
+        // Signed where `identity` keeps the key (dramatis persona document D92).
+        let signer = Writer::derived(identity, &salt)?;
         let checked = author_attestation
             .check(&salt)
             .map_err(ChatReplicaIdentityError::InvalidAttestation)?;
-        if *checked.derived() != keypair.public_key().to_bytes() {
+        if *checked.derived() != signer.public_key() {
             return Err(ChatReplicaIdentityError::WriterMismatch);
         }
         let stable_author = *checked.master();
-        if stable_author != identity.master_public_key().to_bytes() {
+        if stable_author != master {
             return Err(ChatReplicaIdentityError::RootMismatch);
         }
         Ok(Self {
             store: MunimentStore::new(backend),
             space_id,
-            signing_seed: keypair.to_seed(),
+            signer,
             stable_author,
             author_attestation: Some(author_attestation),
             keys: keys.into(),

@@ -35,14 +35,14 @@ use p2panda_core::{Hash, Operation, Topic, VerifyingKey};
 use p2panda_store::topics::TopicStore;
 use stickleback::{
     Admission, MunimentStore, OperationPolicy, OperationProcessor, ProcessError, Reject,
-    StoreTarget,
+    SigningRefusal, StoreTarget,
 };
 
 use crate::event::StandingEvent;
 use crate::ledger::{Ledger, StandingConfig};
 use crate::wire::{
     StandingExt, authored_from_operation, from_operation, stable_author, standing_identity_salt,
-    to_operation_seed, to_operation_seed_with_attestation,
+    to_operation_seed, to_operation_signed,
 };
 
 /// The single per-moot standing log id: each author keeps one standing log per moot,
@@ -68,6 +68,9 @@ pub enum StandingStoreError {
     /// The event names a root other than its authenticated author.
     #[error("Standing event author does not match its stable Personae root")]
     AuthorMismatch,
+    /// The Standing writer's key did not sign.
+    #[error(transparent)]
+    Signing(#[from] SigningRefusal),
 }
 
 /// Standing's current wire-level admission policy.
@@ -183,9 +186,10 @@ impl<B: Backend + Clone> StandingStore<B> {
             return Err(StandingStoreError::AuthorMismatch);
         }
         let salt = standing_identity_salt(moot_id);
-        let keypair = identity.derive_keypair(&salt)?;
         let attestation = identity.attest_derived_key(&salt)?;
-        let author = p2panda_core::SigningKey::from_bytes(&keypair.to_seed()).verifying_key();
+        let writer = identity.derived_public_key(&salt)?.to_bytes();
+        let author =
+            VerifyingKey::from_bytes(&writer).map_err(|_| SigningRefusal::InvalidWriter)?;
         let previous = self.store.get_latest_entry(&author, &LOG_ID).await?;
         let (seq_num, backlink) = match previous {
             Some(operation) => (
@@ -194,14 +198,15 @@ impl<B: Backend + Clone> StandingStore<B> {
             ),
             None => (0, None),
         };
-        let operation = to_operation_seed_with_attestation(
-            keypair.to_seed(),
-            moot_id,
-            event,
-            attestation,
-            seq_num,
-            backlink,
-        );
+        // Signed where `identity` keeps the key (dramatis persona document D92).
+        let sign = |bytes: &[u8]| {
+            identity
+                .sign_derived(&salt, bytes)
+                .map(|(_, signature)| signature)
+                .map_err(|error| error.to_string())
+        };
+        let operation =
+            to_operation_signed(writer, sign, moot_id, event, attestation, seq_num, backlink)?;
         self.accept(moot_id, &operation).await?;
         Ok(operation)
     }

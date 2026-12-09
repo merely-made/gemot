@@ -15,12 +15,12 @@ use p2panda_core::{Hash, Operation, SigningKey, Topic, VerifyingKey};
 use p2panda_store::topics::TopicStore;
 use stickleback::{
     Admission, MunimentStore, OperationPolicy, OperationProcessor, ProcessError, Reject,
-    StoreTarget, decode_operation_record, operation_record,
+    SigningRefusal, StoreTarget, decode_operation_record, operation_record,
 };
 
 use super::wire::{
     MootGroupExt, MootGroupWireError, from_operation, membership_identity_salt, to_group_operation,
-    to_operation_seed,
+    to_operation_signed,
 };
 use super::{
     MootGroup, MootGroupError, MootGroupOperation, MootGroupSnapshot, MootMembershipAction,
@@ -50,6 +50,9 @@ pub enum MootGroupStoreError {
     /// Personae could not derive or attest the membership writer.
     #[error(transparent)]
     Identity(#[from] IdentityError),
+    /// The membership writer's key did not sign.
+    #[error(transparent)]
+    Signing(#[from] SigningRefusal),
     /// Native-drop membership evidence is malformed.
     #[error("membership drop evidence: {0}")]
     Drop(String),
@@ -190,7 +193,10 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         signing_seed: [u8; 32],
         action: MootMembershipAction,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
-        self.author_record(signing_seed, None, action).await
+        let key = SigningKey::from_bytes(&signing_seed);
+        let writer = *key.verifying_key().as_bytes();
+        let sign = move |bytes: &[u8]| Ok(key.sign(bytes).to_bytes());
+        self.author_record(writer, sign, None, action).await
     }
 
     /// Author under a Moot-scoped key certified by the stable Personae root.
@@ -200,15 +206,23 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         action: MootMembershipAction,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
         let salt = membership_identity_salt(self.moot_id);
-        let keypair = identity.derive_keypair(&salt)?;
         let attestation = identity.attest_derived_key(&salt)?;
-        self.author_record(keypair.to_seed(), Some(attestation), action)
+        let writer = identity.derived_public_key(&salt)?.to_bytes();
+        // Signed where `identity` keeps the key (dramatis persona document D92).
+        let sign = |bytes: &[u8]| {
+            identity
+                .sign_derived(&salt, bytes)
+                .map(|(_, signature)| signature)
+                .map_err(|error| error.to_string())
+        };
+        self.author_record(writer, sign, Some(attestation), action)
             .await
     }
 
     async fn author_record(
         &self,
-        signing_seed: [u8; 32],
+        writer: [u8; 32],
+        sign: impl Fn(&[u8]) -> Result<[u8; 64], String>,
         author_attestation: Option<insigne::DerivedKeyAttestation>,
         action: MootMembershipAction,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
@@ -220,12 +234,14 @@ impl<B: Backend + Clone> MootGroupStore<B> {
             author_attestation,
         };
         validate_record(&record).map_err(ProcessError::Rejected)?;
-        let author = SigningKey::from_bytes(&signing_seed).verifying_key();
+        let author =
+            VerifyingKey::from_bytes(&writer).map_err(|_| SigningRefusal::InvalidWriter)?;
         let (seq_num, backlink) = match self.latest(&author).await? {
             Some(previous) => (previous.header.seq_num + 1, Some(*previous.hash.as_bytes())),
             None => (0, None),
         };
-        let operation = to_operation_seed(signing_seed, self.moot_id, &record, seq_num, backlink);
+        let operation =
+            to_operation_signed(writer, sign, self.moot_id, &record, seq_num, backlink)?;
         let translated = to_group_operation(&operation)?;
         let mut preflight = group;
         preflight.apply_verified(&translated)?;
@@ -362,6 +378,7 @@ struct MaterializedGroup {
 
 #[cfg(test)]
 mod tests {
+    use super::super::wire::to_operation_seed;
     use super::*;
     use crate::moot::{MootAccessLevel, MootMember};
     use identity::{IdentityProvider, InMemoryProvider};

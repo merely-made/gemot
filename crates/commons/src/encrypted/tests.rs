@@ -13,6 +13,7 @@ use super::*;
 use crate::keys::test_group::{Group, keyring};
 use crate::tests::{cites, fingerprint};
 use crate::{AuthorityState, COMMONS_GRAPH_LANE, CommonsExt, Replica, from_operation};
+use p2panda_core::SigningKey;
 use p2panda_core::cbor::decode_cbor;
 
 const CONTAINER: [u8; 32] = [0xc0; 32];

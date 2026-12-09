@@ -45,8 +45,8 @@ async fn reticulum_pair(protocol: &Alpn) -> (ReticulumTransport, ReticulumTransp
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn offline_commons_writers_converge_over_reticulum_tcp_without_iroh() {
-    let alice_identity = InMemoryProvider::from_seed([0x61; 32]);
-    let bob_identity = InMemoryProvider::from_seed([0x62; 32]);
+    let alice_identity = Arc::new(InMemoryProvider::from_seed([0x61; 32]));
+    let bob_identity = Arc::new(InMemoryProvider::from_seed([0x62; 32]));
     let outsider_identity = InMemoryProvider::from_seed([0x63; 32]);
     let scope = cap_path(&commons_write_capability(CONTAINER));
     let rules = gemot_rules(&alice_identity, scope.clone());
@@ -61,11 +61,11 @@ async fn offline_commons_writers_converge_over_reticulum_tcp_without_iroh() {
     let mut keys = DataKeyring::new();
     keys.rotate_random().unwrap();
     let keys = keys.to_bytes().unwrap();
-    let open = |path: &std::path::Path, identity: &InMemoryProvider| {
+    let open = |path: &std::path::Path, identity: &Arc<InMemoryProvider>| {
         EncryptedReplica::for_identity(
             RedbBackend::open(path).unwrap(),
             CONTAINER,
-            identity,
+            identity.clone(),
             GroupKeys::from_bytes(&keys).unwrap(),
         )
         .unwrap()

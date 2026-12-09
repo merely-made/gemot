@@ -17,8 +17,10 @@ use insigne::DerivedKeyAttestation;
 use p2panda_auth::group::{GroupAction, GroupMember};
 use p2panda_auth::{Access, AccessLevel};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
+use p2panda_core::operation::Builder;
 use p2panda_core::{Body, Hash, Header, Operation, SigningKey};
 use serde::{Deserialize, Serialize};
+use stickleback::{SigningRefusal, sign_elsewhere};
 
 use super::{
     MootGroupHandle, MootGroupOperation, MootGroupOperationId, MootMembershipAction,
@@ -69,23 +71,56 @@ pub fn to_operation_seed(
     backlink: Option<[u8; 32]>,
 ) -> Operation<MootGroupExt> {
     let signing_key = SigningKey::from_bytes(&signing_seed);
+    membership_operation(moot_id, record, seq_num, backlink, |builder, extensions| {
+        Ok(builder.build(&signing_key, extensions))
+    })
+    .expect("an in-process key signs")
+}
+
+/// Sign one membership record as `writer`, whose key `sign` reaches
+/// wherever it is held (dramatis persona document D92).
+pub fn to_operation_signed(
+    writer: [u8; 32],
+    sign: impl Fn(&[u8]) -> Result<[u8; 64], String>,
+    moot_id: [u8; 32],
+    record: &MootMembershipRecord,
+    seq_num: u32,
+    backlink: Option<[u8; 32]>,
+) -> Result<Operation<MootGroupExt>, SigningRefusal> {
+    membership_operation(moot_id, record, seq_num, backlink, |builder, extensions| {
+        sign_elsewhere(builder, extensions, writer, sign)
+    })
+}
+
+fn membership_operation(
+    moot_id: [u8; 32],
+    record: &MootMembershipRecord,
+    seq_num: u32,
+    backlink: Option<[u8; 32]>,
+    build: impl FnOnce(
+        Builder<MootGroupExt>,
+        MootGroupExt,
+    ) -> Result<Header<MootGroupExt>, SigningRefusal>,
+) -> Result<Operation<MootGroupExt>, SigningRefusal> {
     let bytes = encode_cbor(record).expect("a membership record always CBOR-encodes");
     let body = Body::from_bytes(&bytes);
     // p2panda 0.7.1 made the header's CBOR cache, size and digest private
     // and folded signing into the builder: `build` encodes, signs and
     // caches the digest in one step, so the struct-literal + `sign` pair
     // has no equivalent. `body` sets payload_size and payload_hash.
-    let header = Header::builder()
-        .body(&bytes)
-        .seq_num(seq_num)
-        .backlink(backlink.map(Hash::from))
-        .build(&signing_key, MootGroupExt { moot_id });
+    let header = build(
+        Header::builder()
+            .body(&bytes)
+            .seq_num(seq_num)
+            .backlink(backlink.map(Hash::from)),
+        MootGroupExt { moot_id },
+    )?;
     let hash = header.hash();
-    Operation {
+    Ok(Operation {
         hash,
         header,
         body: Some(body),
-    }
+    })
 }
 
 /// Decode the stable Gemot record without independently checking its signature.

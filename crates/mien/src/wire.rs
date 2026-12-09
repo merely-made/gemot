@@ -20,10 +20,11 @@
 use identity::Ed25519Keypair;
 use insigne::DerivedKeyAttestation;
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
+use p2panda_core::operation::Builder;
 use p2panda_core::operation::validate_operation;
 use p2panda_core::{Body, Hash, Header, Operation, SigningKey};
 use serde::{Deserialize, Serialize};
-use stickleback::stable_writer_subject;
+use stickleback::{SigningRefusal, sign_elsewhere, stable_writer_subject};
 
 use crate::event::{ChainRoot, StandingEvent};
 
@@ -94,7 +95,7 @@ pub fn to_operation_seed(
     seq_num: u32,
     backlink: Option<[u8; 32]>,
 ) -> Operation<StandingExt> {
-    build_operation(signing_seed, moot_id, event, None, seq_num, backlink)
+    seed_operation(signing_seed, moot_id, event, None, seq_num, backlink)
 }
 
 /// Sign a Standing event under a derived key certified by its stable Personae
@@ -107,7 +108,7 @@ pub fn to_operation_seed_with_attestation(
     seq_num: u32,
     backlink: Option<[u8; 32]>,
 ) -> Operation<StandingExt> {
-    build_operation(
+    seed_operation(
         signing_seed,
         moot_id,
         event,
@@ -117,7 +118,28 @@ pub fn to_operation_seed_with_attestation(
     )
 }
 
-fn build_operation(
+/// Sign a Standing event as `writer` under its root's attestation, whose key
+/// `sign` reaches wherever it is held (dramatis persona document D92).
+pub fn to_operation_signed(
+    writer: [u8; 32],
+    sign: impl Fn(&[u8]) -> Result<[u8; 64], String>,
+    moot_id: [u8; 32],
+    event: &StandingEvent,
+    author_attestation: DerivedKeyAttestation,
+    seq_num: u32,
+    backlink: Option<[u8; 32]>,
+) -> Result<Operation<StandingExt>, SigningRefusal> {
+    build_operation(
+        moot_id,
+        event,
+        Some(author_attestation),
+        seq_num,
+        backlink,
+        |builder, extensions| sign_elsewhere(builder, extensions, writer, sign),
+    )
+}
+
+fn seed_operation(
     signing_seed: [u8; 32],
     moot_id: [u8; 32],
     event: &StandingEvent,
@@ -126,6 +148,25 @@ fn build_operation(
     backlink: Option<[u8; 32]>,
 ) -> Operation<StandingExt> {
     let signing_key = SigningKey::from_bytes(&signing_seed);
+    build_operation(
+        moot_id,
+        event,
+        author_attestation,
+        seq_num,
+        backlink,
+        |builder, extensions| Ok(builder.build(&signing_key, extensions)),
+    )
+    .expect("an in-process key signs")
+}
+
+fn build_operation(
+    moot_id: [u8; 32],
+    event: &StandingEvent,
+    author_attestation: Option<DerivedKeyAttestation>,
+    seq_num: u32,
+    backlink: Option<[u8; 32]>,
+    build: impl FnOnce(Builder<StandingExt>, StandingExt) -> Result<Header<StandingExt>, SigningRefusal>,
+) -> Result<Operation<StandingExt>, SigningRefusal> {
     let body_bytes = match author_attestation {
         Some(author_attestation) => encode_cbor(&StandingAuthored {
             version: STANDING_AUTHORED_VERSION,
@@ -140,17 +181,19 @@ fn build_operation(
     // and folded signing into the builder: `build` encodes, signs and
     // caches the digest in one step, so the struct-literal + `sign` pair
     // has no equivalent. `body` sets payload_size and payload_hash.
-    let header = Header::builder()
-        .body(&body_bytes)
-        .seq_num(seq_num)
-        .backlink(backlink.map(Hash::from))
-        .build(&signing_key, StandingExt { moot_id });
+    let header = build(
+        Header::builder()
+            .body(&body_bytes)
+            .seq_num(seq_num)
+            .backlink(backlink.map(Hash::from)),
+        StandingExt { moot_id },
+    )?;
     let hash = header.hash();
-    Operation {
+    Ok(Operation {
         hash,
         header,
         body: Some(body),
-    }
+    })
 }
 
 /// Decode the moot id + standing event from an operation. Does *not* check the

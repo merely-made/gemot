@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use std::sync::Arc;
 
 #[tokio::test]
 async fn stale_foreign_forged_and_rewinding_checkpoints_do_not_mutate() {
@@ -97,17 +98,18 @@ async fn stale_foreign_forged_and_rewinding_checkpoints_do_not_mutate() {
 async fn a_writer_revoked_after_a_checkpoint_loses_covered_records_before_and_after_pruning() {
     use crate::keys::test_group::{Group, keyring};
 
-    let founder = InMemoryProvider::from_seed([0x71; 32]);
-    let writer = InMemoryProvider::from_seed([0x72; 32]);
+    let founder = Arc::new(InMemoryProvider::from_seed([0x71; 32]));
+    let writer = Arc::new(InMemoryProvider::from_seed([0x72; 32]));
     let subject = writer.master_public_key().to_bytes();
     let mut group = Group::found();
     let keys = GroupKeys::new(keyring(&group.a));
-    let mut f = ChatReplica::in_memory_for_identity(SPACE, &founder, keys.clone()).unwrap();
+    let mut f = ChatReplica::in_memory_for_identity(SPACE, founder.clone(), keys.clone()).unwrap();
     f.set_checkpoint_authority(ChatCheckpointAuthority::new(
         Digest::blake3(b"revocation checkpoint"),
         [founder.master_public_key().to_bytes()],
     ));
-    let mut w = ChatReplica::in_memory_for_identity(SPACE, &writer, keyring(&group.b)).unwrap();
+    let mut w =
+        ChatReplica::in_memory_for_identity(SPACE, writer.clone(), keyring(&group.b)).unwrap();
     let hall = |title: &str| {
         ChatEvent::Channel(Channel {
             id: "hall".into(),

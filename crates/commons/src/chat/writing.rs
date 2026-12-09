@@ -24,9 +24,8 @@ impl<B: Backend + Clone> ChatReplica<B> {
     ) -> Result<Operation<ChatExt>, ChatError> {
         let entries = causal_entries(&retained.data);
         let parents = observed_frontier(&entries)?;
-        let signing_key = SigningKey::from_bytes(&self.signing_seed);
-        let author = signing_key.verifying_key();
-        let (seq_num, backlink) = author_head(&entries, *author.as_bytes(), &CHAT_LOG)?;
+        let author = self.signer.public_key();
+        let (seq_num, backlink) = author_head(&entries, author, &CHAT_LOG)?;
         let class = event.class();
         let record = ChatAuthored::new(event, self.author_attestation.clone());
         let plaintext = encode_cbor(&record).map_err(|error| ChatError::Wire(error.to_string()))?;
@@ -42,19 +41,18 @@ impl<B: Backend + Clone> ChatReplica<B> {
         // caches the digest in one step, so the struct-literal + `sign` pair
         // has no equivalent. The builder derives verifying_key from the
         // signing key -- the same value `author` already held.
-        let header = Header::builder()
-            .body(&body_bytes)
-            .seq_num(seq_num)
-            .backlink(backlink.map(Hash::from))
-            .build(
-                &signing_key,
-                ChatExt {
-                    space_id: self.space_id,
-                    class,
-                    parents,
-                    checkpoint: None,
-                },
-            );
+        let header = self.signer.header(
+            Header::builder()
+                .body(&body_bytes)
+                .seq_num(seq_num)
+                .backlink(backlink.map(Hash::from)),
+            ChatExt {
+                space_id: self.space_id,
+                class,
+                parents,
+                checkpoint: None,
+            },
+        )?;
         let operation = Operation {
             hash: header.hash(),
             header,

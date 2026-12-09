@@ -19,6 +19,7 @@ use insigne::delegation::{
 };
 use muniment::RedbBackend;
 use murm::{CabalId, CabalKey, CabalKeyring};
+use murm_sync::{IrohOverlay, sync_overlay_topic};
 use personae::{IdentityProvider, InMemoryProvider};
 use servitor::{Mode, Subject, cap_path};
 use stickleback::{
@@ -26,10 +27,10 @@ use stickleback::{
     write_protected_drop,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use murm_sync::{IrohOverlay, sync_overlay_topic};
 use transport::{Alpn, IrohTransport, PeerID, ReticulumInterface, ReticulumTransport, Transport};
 
 use super::*;
+use p2panda_core::SigningKey;
 use p2panda_core::cbor::decode_cbor;
 
 const SPACE: [u8; 32] = [0x51; 32];
@@ -285,7 +286,7 @@ fn gemot_view<'a>(
 }
 
 async fn seeded_author(
-    writer: &InMemoryProvider,
+    writer: Arc<InMemoryProvider>,
 ) -> (ChatReplica<MemoryBackend>, Operation<ChatExt>) {
     let (keys, _) = paired_keys();
     let mut author = ChatReplica::in_memory_for_identity(SPACE, writer, keys).unwrap();

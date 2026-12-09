@@ -5,6 +5,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use std::sync::Arc;
 
 #[tokio::test]
 async fn revoked_author_mutations_filter_with_their_original() {
@@ -12,9 +13,9 @@ async fn revoked_author_mutations_filter_with_their_original() {
     // `apply_event`'s projected-original check. One verdict per stable root
     // is what keeps the fold from turning revocation into a hard error.
     let founder = InMemoryProvider::from_seed([0x71; 32]);
-    let writer = InMemoryProvider::from_seed([0x72; 32]);
+    let writer = Arc::new(InMemoryProvider::from_seed([0x72; 32]));
     let subject = writer.master_public_key().to_bytes();
-    let (mut author, message) = seeded_author(&writer).await;
+    let (mut author, message) = seeded_author(writer.clone()).await;
     author
         .edit_message(*message.hash.as_bytes(), "second draft".into(), 2)
         .await

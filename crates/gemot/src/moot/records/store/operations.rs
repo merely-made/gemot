@@ -139,22 +139,30 @@ impl<B: Backend + Clone> MootStore<B> {
         event: &MootEvent,
     ) -> Result<Operation<MootExt>, MootStoreError> {
         let salt = object_identity_salt(moot_id);
-        let keypair = identity.derive_keypair(&salt)?;
         let attestation = identity.attest_derived_key(&salt)?;
-        let author = SigningKey::from_bytes(&keypair.to_seed()).verifying_key();
+        let writer = identity.derived_public_key(&salt)?.to_bytes();
+        let author =
+            VerifyingKey::from_bytes(&writer).map_err(|_| SigningRefusal::InvalidWriter)?;
         let (seq_num, backlink) = match self.latest_in(&author, event.log_id()).await? {
             Some(previous) => (previous.header.seq_num + 1, Some(*previous.hash.as_bytes())),
             None => (0, None),
         };
-        let operation = to_operation_seed_with_attestation(
-            keypair.to_seed(),
+        // Signed where `identity` keeps the key (dramatis persona document D92).
+        let sign = |bytes: &[u8]| {
+            identity
+                .sign_derived(&salt, bytes)
+                .map(|(_, signature)| signature)
+                .map_err(|error| error.to_string())
+        };
+        Ok(to_operation_signed(
+            writer,
+            sign,
             moot_id,
             event,
             seq_num,
             backlink,
             Some(attestation),
-        );
-        Ok(operation)
+        )?)
     }
 
     pub async fn author_prune(

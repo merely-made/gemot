@@ -24,7 +24,7 @@ use muniment::{Backend, MemoryBackend, StoreError, WriteOp};
 use murm_sync::JoinedSpace;
 use murm_sync::{PeerSource, SpaceHost};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
-use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic, VerifyingKey};
+use p2panda_core::{Body, Hash, Header, Operation, Topic, VerifyingKey};
 use p2panda_encryption::data_scheme::GroupSecretId;
 use p2panda_store::topics::TopicStore;
 use personae::{IdentityError, IdentityProvider};
@@ -37,8 +37,8 @@ use stickleback::{
     EpochCheckpointBasis, EpochHold, EpochHoldReason, EpochPruningProposal, EpochRetentionFacts,
     EpochRetentionReason, GroupCiphertext, GroupCryptoError, GroupEncryptionMode,
     GroupEncryptionProfile, JoinError, MunimentStore, OperationPolicy, OperationProcessor,
-    PendingCausalOperation, ProcessError, Reject, StoreTarget, author_head, causal_projection,
-    observed_frontier, propose_epoch_pruning, validate_causal_metadata,
+    PendingCausalOperation, ProcessError, Reject, StoreTarget, Writer, author_head,
+    causal_projection, observed_frontier, propose_epoch_pruning, validate_causal_metadata,
 };
 
 /// This chat profile's sync-lane kind, combined with the space id through
@@ -301,6 +301,8 @@ pub enum ChatError {
     Causal(#[from] CausalError),
     #[error(transparent)]
     Crypto(#[from] GroupCryptoError),
+    #[error(transparent)]
+    Signing(#[from] stickleback::SigningRefusal),
     #[error("chat checkpoint: {0}")]
     Checkpoint(String),
     #[error("unsupported chat checkpoint version {0}")]
@@ -366,7 +368,7 @@ struct StoredChatOperation {
 pub struct ChatReplica<B: Backend + Clone> {
     store: MunimentStore<B, ChatExt>,
     space_id: [u8; 32],
-    signing_seed: [u8; 32],
+    signer: Writer,
     stable_author: [u8; 32],
     author_attestation: Option<DerivedKeyAttestation>,
     keys: GroupKeys,
@@ -384,9 +386,9 @@ impl ChatReplica<MemoryBackend> {
     }
 
     /// In-memory replica under this chat space's Personae-derived writer.
-    pub fn in_memory_for_identity<P: IdentityProvider + ?Sized>(
+    pub fn in_memory_for_identity(
         space_id: [u8; 32],
-        identity: &P,
+        identity: Arc<dyn IdentityProvider>,
         keys: impl Into<GroupKeys>,
     ) -> Result<Self, ChatReplicaIdentityError> {
         Self::for_identity(MemoryBackend::new(), space_id, identity, keys)

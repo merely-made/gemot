@@ -29,13 +29,13 @@ use muniment::{Backend, WriteOp};
 use murm_sync::{JoinedSpace, PeerSource, SpaceHost, StreamSession, StreamSync};
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::operation::validate_operation;
-use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic};
-use personae::IdentityProvider;
+use p2panda_core::{Body, Hash, Header, Operation, Topic};
 use periplus::{Container, GraphLog, Relation, WriterId};
+use personae::IdentityProvider;
 use serde::{Deserialize, Serialize};
 use stickleback::{
-    Admission, DataKeyring, GroupCiphertext, GroupCryptoError, GroupSecretId, JoinError,
-    MunimentStore, OperationPolicy, OperationProcessor, ProcessError, Reject, StoreTarget, lane_id,
+    Admission, DataKeyring, GroupCiphertext, GroupSecretId, JoinError, MunimentStore,
+    OperationPolicy, OperationProcessor, ProcessError, Reject, StoreTarget, Writer, lane_id,
     validate_causal_metadata,
 };
 
@@ -220,11 +220,11 @@ async fn admit_with<B: Backend + Clone + Send + Sync + 'static>(
 
 fn to_encrypted_operation(
     keys: &DataKeyring,
-    signing_seed: [u8; 32],
+    signer: &Writer,
     container: [u8; 32],
     authored: AuthoredBatch,
     writer_attestation: Option<DerivedKeyAttestation>,
-) -> Result<Operation<EncryptedCommonsExt>, GroupCryptoError> {
+) -> Result<Operation<EncryptedCommonsExt>, ReplicaError> {
     let sealed = encode_cbor(&SealedRecord {
         batch: authored.batch,
         writer_attestation,
@@ -232,18 +232,17 @@ fn to_encrypted_operation(
     .expect("a sealed commons record always CBOR-encodes");
     let envelope = keys.seal_random(&sealed)?;
     let body_bytes = encode_cbor(&envelope).expect("a group ciphertext always CBOR-encodes");
-    let header = Header::builder()
-        .body(&body_bytes)
-        .seq_num(authored.seq_num)
-        .backlink(authored.backlink.map(Hash::from))
-        .build(
-            &SigningKey::from_bytes(&signing_seed),
-            EncryptedCommonsExt {
-                encryption: GraphEncryption::GroupData,
-                container,
-                parents: authored.parents,
-            },
-        );
+    let header = signer.header(
+        Header::builder()
+            .body(&body_bytes)
+            .seq_num(authored.seq_num)
+            .backlink(authored.backlink.map(Hash::from)),
+        EncryptedCommonsExt {
+            encryption: GraphEncryption::GroupData,
+            container,
+            parents: authored.parents,
+        },
+    )?;
     Ok(Operation {
         hash: header.hash(),
         header,
@@ -256,7 +255,7 @@ pub struct EncryptedReplica<B: Backend + Clone + Send + Sync + 'static> {
     store: MunimentStore<B, EncryptedCommonsExt>,
     container: [u8; 32],
     writer: WriterId,
-    signing_seed: [u8; 32],
+    signer: Writer,
     writer_attestation: Option<DerivedKeyAttestation>,
     keys: GroupKeys,
     parking: Parking,
@@ -271,16 +270,13 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         signing_seed: [u8; 32],
         keys: impl Into<GroupKeys>,
     ) -> Self {
-        let writer = WriterId(
-            *SigningKey::from_bytes(&signing_seed)
-                .verifying_key()
-                .as_bytes(),
-        );
+        let signer = crate::seed_writer(signing_seed);
+        let writer = WriterId(signer.public_key());
         Self {
             store: MunimentStore::new(backend),
             container,
             writer,
-            signing_seed,
+            signer,
             writer_attestation: None,
             keys: keys.into(),
             parking: Parking::new(COMMONS_ENCRYPTED_GRAPH_LANE, container),
@@ -289,18 +285,18 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
 
     /// Derived Personae writer, as [`crate::Replica::for_identity`]. Same
     /// salt, so the same write capability governs both profiles.
-    pub fn for_identity<P: IdentityProvider + ?Sized>(
+    pub fn for_identity(
         backend: B,
         container: [u8; 32],
-        identity: &P,
+        identity: Arc<dyn IdentityProvider>,
         keys: impl Into<GroupKeys>,
     ) -> Result<Self, ReplicaIdentityError> {
-        let (writer, signing_seed, writer_attestation) = derived_writer(identity, container)?;
+        let (writer, signer, writer_attestation) = derived_writer(identity, container)?;
         Ok(Self {
             store: MunimentStore::new(backend),
             container,
             writer,
-            signing_seed,
+            signer,
             writer_attestation: Some(writer_attestation),
             keys: keys.into(),
             parking: Parking::new(COMMONS_ENCRYPTED_GRAPH_LANE, container),
@@ -379,13 +375,11 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
     ) -> Result<Operation<EncryptedCommonsExt>, ReplicaError> {
         let keys = self.keys.current();
         let records = self.load(&keys).await?;
-        let author = *SigningKey::from_bytes(&self.signing_seed)
-            .verifying_key()
-            .as_bytes();
+        let author = self.signer.public_key();
         let authored = author_batch(&records, self.writer, author, edit)?;
         let operation = to_encrypted_operation(
             &keys,
-            self.signing_seed,
+            &self.signer,
             self.container,
             authored,
             self.writer_attestation.clone(),

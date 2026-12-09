@@ -22,9 +22,9 @@ use p2panda_store::topics::TopicStore;
 use stickleback::{
     Admission, CheckpointAuthority, DropExportBudget, DropExportProfile, DropExportSelector,
     DropImportReport, DropIoError, DropLimits, DropWriteReceipt, MunimentStore, OperationPolicy,
-    OperationProcessor, ProcessError, ProcessOutcome, Reject, StoreTarget, decode_operation_record,
-    export_topic_operations, export_topic_operations_selected, import_drop_records,
-    import_plain_drop, write_plain_drop,
+    OperationProcessor, ProcessError, ProcessOutcome, Reject, SigningRefusal, StoreTarget,
+    decode_operation_record, export_topic_operations, export_topic_operations_selected,
+    import_drop_records, import_plain_drop, write_plain_drop,
 };
 
 use super::retention::{
@@ -33,7 +33,7 @@ use super::retention::{
 use super::roster::MootRoster;
 use super::wire::{
     MootEvent, MootExt, MootLogId, from_operation, object_identity_salt, stable_author,
-    to_operation_seed, to_operation_seed_with_attestation, to_prune_operation_seed,
+    to_operation_seed, to_operation_signed, to_prune_operation_seed,
 };
 
 /// A Moot store failure.
@@ -49,6 +49,8 @@ pub enum MootStoreError {
     Drop(#[from] DropIoError),
     #[error(transparent)]
     Identity(#[from] IdentityError),
+    #[error(transparent)]
+    Signing(#[from] SigningRefusal),
 }
 
 /// Latest accepted checkpoint and its signed operation identity.

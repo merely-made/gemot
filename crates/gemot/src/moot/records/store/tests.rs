@@ -8,6 +8,7 @@ use super::*;
 use crate::moot::records::retention::{
     AvailabilityPolicy, ErasurePolicy, GovernedCheckpointAuthority, KeepBound, PolicyRevision,
 };
+use crate::moot::records::wire::to_operation_seed_with_attestation;
 use identity::{IdentityProvider, InMemoryProvider};
 use proofs::Digest;
 use servitor::{AuthorityProvider, Cap, Mode, Subject};

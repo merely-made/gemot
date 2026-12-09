@@ -47,18 +47,19 @@ use muniment::Backend;
 use muniment::Journal;
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::operation::validate_operation;
-use p2panda_core::{Body, Extensions, Hash, Header, Operation, SigningKey, Topic, VerifyingKey};
+use p2panda_core::{Body, Extensions, Hash, Header, Operation, Topic, VerifyingKey};
 use p2panda_store::topics::TopicStore;
-use personae::{IdentityError, IdentityProvider};
 use periplus::{Batch, Container, GraphEdit, GraphLog, Identified, Relation, WriterId};
+use personae::{Ed25519Keypair, IdentityError, IdentityProvider};
 use serde::{Deserialize, Serialize};
 use servitor::{AuthorityProvider, Cap, Mode, Subject, cap_path};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use stickleback::{
     Admission, CausalEntry, CausalError, CausalIndex, CausalLimits, GroupCryptoError,
     MunimentStore, OperationPolicy, OperationProcessor, PendingCausalOperation, ProcessError,
-    Reject, StoreTarget, author_head, causal_projection, observed_frontier, stable_writer_subject,
-    validate_causal_metadata,
+    Reject, SigningRefusal, StoreTarget, Writer, author_head, causal_projection, observed_frontier,
+    stable_writer_subject, validate_causal_metadata,
 };
 
 /// One log per author. The commons has no second log class (no separate
@@ -158,7 +159,34 @@ pub fn to_operation_with_attestation(
     backlink: Option<[u8; 32]>,
     writer_attestation: Option<DerivedKeyAttestation>,
 ) -> Operation<CommonsExt> {
-    let signing_key = SigningKey::from_bytes(&signing_seed);
+    writer_operation(
+        &seed_writer(signing_seed),
+        container,
+        batch,
+        parents,
+        seq_num,
+        backlink,
+        writer_attestation,
+    )
+    .expect("an in-process writer signs")
+}
+
+/// A writer over a seed held here, for the direct-root constructors.
+pub(crate) fn seed_writer(signing_seed: [u8; 32]) -> Writer {
+    Writer::in_process(&Ed25519Keypair::from_seed(signing_seed))
+}
+
+/// Sign a batch as `writer`, wherever its key is (dramatis persona document
+/// D92).
+pub(crate) fn writer_operation(
+    writer: &Writer,
+    container: [u8; 32],
+    batch: &CommonsBatch,
+    parents: Vec<[u8; 32]>,
+    seq_num: u32,
+    backlink: Option<[u8; 32]>,
+    writer_attestation: Option<DerivedKeyAttestation>,
+) -> Result<Operation<CommonsExt>, SigningRefusal> {
     let record = CommonsRecord {
         batch: batch.clone(),
         parents,
@@ -170,17 +198,19 @@ pub fn to_operation_with_attestation(
     // and folded signing into the builder: `build` encodes, signs and
     // caches the digest in one step, so the struct-literal + `sign` pair
     // has no equivalent. `body` sets payload_size and payload_hash.
-    let header = Header::builder()
-        .body(&body_bytes)
-        .seq_num(seq_num)
-        .backlink(backlink.map(Hash::from))
-        .build(&signing_key, CommonsExt { container });
+    let header = writer.header(
+        Header::builder()
+            .body(&body_bytes)
+            .seq_num(seq_num)
+            .backlink(backlink.map(Hash::from)),
+        CommonsExt { container },
+    )?;
     let hash = header.hash();
-    Operation {
+    Ok(Operation {
         hash,
         header,
         body: Some(body),
-    }
+    })
 }
 
 /// Domain-separated salt used for one container's derived signing key.
@@ -441,6 +471,8 @@ pub enum ReplicaError {
     BatchCount(usize),
     #[error(transparent)]
     Crypto(#[from] GroupCryptoError),
+    #[error(transparent)]
+    Signing(#[from] SigningRefusal),
 }
 
 /// One authoring turn's batch and its place in the causal history.
@@ -488,22 +520,23 @@ fn author_batch<E: GraphHeader>(
     })
 }
 
-/// The container's derived writer key, its seed, and the root attestation.
-fn derived_writer<P: IdentityProvider + ?Sized>(
-    identity: &P,
+/// The container's derived writer key, its signer, and the root
+/// attestation. The signer signs where `identity` keeps the key.
+fn derived_writer(
+    identity: Arc<dyn IdentityProvider>,
     container: [u8; 32],
-) -> Result<(WriterId, [u8; 32], DerivedKeyAttestation), ReplicaIdentityError> {
+) -> Result<(WriterId, Writer, DerivedKeyAttestation), ReplicaIdentityError> {
     let salt = commons_identity_salt(container);
-    let keypair = identity.derive_keypair(&salt)?;
     let writer_attestation = identity.attest_derived_key(&salt)?;
+    let signer = Writer::derived(identity, &salt)?;
     let checked = writer_attestation
         .check(&salt)
         .map_err(ReplicaIdentityError::InvalidAttestation)?;
-    let writer = WriterId(keypair.public_key().to_bytes());
+    let writer = WriterId(signer.public_key());
     if *checked.derived() != writer.0 {
         return Err(ReplicaIdentityError::WriterMismatch);
     }
-    Ok((writer, keypair.to_seed(), writer_attestation))
+    Ok((writer, signer, writer_attestation))
 }
 
 /// Failure to bind a Commons replica to its stable Personae identity.
@@ -522,7 +555,7 @@ pub struct Replica<B: Backend + Clone + Send + Sync + 'static> {
     store: MunimentStore<B, CommonsExt>,
     container: [u8; 32],
     writer: WriterId,
-    signing_seed: [u8; 32],
+    signer: Writer,
     writer_attestation: Option<DerivedKeyAttestation>,
 }
 

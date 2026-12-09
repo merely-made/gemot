@@ -5,24 +5,26 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use std::sync::Arc;
 
 #[tokio::test]
 async fn personae_chat_author_binds_to_gemot_subject_and_revocation() {
     let founder = InMemoryProvider::from_seed([0x71; 32]);
-    let writer = InMemoryProvider::from_seed([0x72; 32]);
+    let writer = Arc::new(InMemoryProvider::from_seed([0x72; 32]));
     let stranger = InMemoryProvider::from_seed([0x73; 32]);
     let (author_keys, relay_keys) = paired_keys();
-    let mut author = ChatReplica::in_memory_for_identity(SPACE, &writer, author_keys).unwrap();
+    let mut author =
+        ChatReplica::in_memory_for_identity(SPACE, writer.clone(), author_keys).unwrap();
     assert_eq!(
         author.stable_author(),
         writer.master_public_key().to_bytes()
     );
-    assert_ne!(
-        *SigningKey::from_bytes(&author.signing_seed)
-            .verifying_key()
-            .as_bytes(),
-        author.stable_author()
-    );
+    assert_ne!(author.signer.public_key(), author.stable_author());
+    // The forgeries below sign as the author's derived key.
+    let author_seed = writer
+        .derive_keypair(&chat_identity_salt(SPACE))
+        .unwrap()
+        .to_seed();
 
     let message = Message {
         channel: "general".into(),
@@ -49,7 +51,7 @@ async fn personae_chat_author_binds_to_gemot_subject_and_revocation() {
     let forged = bound_event_operation(
         &author,
         ChatEvent::Message(message.clone()),
-        author.signing_seed,
+        author_seed,
         stranger
             .attest_derived_key(&chat_identity_salt(SPACE))
             .unwrap(),
@@ -64,7 +66,7 @@ async fn personae_chat_author_binds_to_gemot_subject_and_revocation() {
     let cross_space = bound_event_operation(
         &author,
         ChatEvent::Message(message),
-        author.signing_seed,
+        author_seed,
         writer
             .attest_derived_key(&chat_identity_salt([0x52; 32]))
             .unwrap(),
@@ -176,9 +178,9 @@ async fn personae_chat_author_binds_to_gemot_subject_and_revocation() {
 #[tokio::test]
 async fn revoked_chat_author_leaves_the_projection_but_stays_retained() {
     let founder = InMemoryProvider::from_seed([0x71; 32]);
-    let writer = InMemoryProvider::from_seed([0x72; 32]);
+    let writer = Arc::new(InMemoryProvider::from_seed([0x72; 32]));
     let subject = writer.master_public_key().to_bytes();
-    let (author, message) = seeded_author(&writer).await;
+    let (author, message) = seeded_author(writer.clone()).await;
 
     let (granted, rules) = chat_authority_fixture(&founder, subject, false);
     let effective = author
@@ -224,9 +226,9 @@ async fn revoked_chat_author_leaves_the_projection_but_stays_retained() {
 #[tokio::test]
 async fn chat_author_without_a_grant_is_pending_not_revoked() {
     let founder = InMemoryProvider::from_seed([0x71; 32]);
-    let writer = InMemoryProvider::from_seed([0x72; 32]);
+    let writer = Arc::new(InMemoryProvider::from_seed([0x72; 32]));
     let stranger = InMemoryProvider::from_seed([0x73; 32]);
-    let (author, _) = seeded_author(&writer).await;
+    let (author, _) = seeded_author(writer.clone()).await;
 
     // The capability is delegated to someone else, so this author never
     // held it. That is "not yet admitted", not "withdrawn".

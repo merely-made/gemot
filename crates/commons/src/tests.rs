@@ -5,8 +5,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use periplus::taxonomy::{Recognized, RelationClass};
-use periplus::{Author, EdgeId, FacetId};
 use gemot::moot::constitution::{CapabilityGrant, ConstitutionRules};
 use gemot::moot::{MOOT_ACT_ACTION, MOOT_DELEGATION_DOMAIN, MootAuthority, MootDelegations};
 use insigne::delegation::{
@@ -15,6 +13,10 @@ use insigne::delegation::{
 };
 use muniment::{MemoryBackend, RedbBackend};
 use murm_sync::JoinedSpace;
+use murm_sync::{IrohOverlay, sync_overlay_topic};
+use p2panda_core::SigningKey;
+use periplus::taxonomy::{Recognized, RelationClass};
+use periplus::{Author, EdgeId, FacetId};
 use personae::AttestationKeys;
 use personae::delegation::Issue;
 use personae::{IdentityProvider, InMemoryProvider};
@@ -22,7 +24,6 @@ use proptest::prelude::*;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use murm_sync::{IrohOverlay, sync_overlay_topic};
 use transport::{IrohTransport, PeerID};
 
 const CONTAINER: [u8; 32] = [0xc0; 32];
