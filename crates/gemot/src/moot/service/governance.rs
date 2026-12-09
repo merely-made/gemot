@@ -38,6 +38,35 @@ impl<B: Backend + Clone> Moot<B> {
         self.snapshot().await
     }
 
+    /// [`Self::found`], signed by `founder` wherever its key is held
+    /// (dramatis persona document D92).
+    pub async fn found_as(
+        &self,
+        founder: &dyn stickleback::WriterKey,
+        parent_constitution: Option<Digest>,
+        divergence_point: Option<Digest>,
+        rules: ConstitutionRules,
+        at_ms: u64,
+    ) -> Result<MootSnapshot, MootError> {
+        self.governance
+            .found_as(founder, parent_constitution, divergence_point, rules, at_ms)
+            .await?;
+        self.refresh_retention_authority().await?;
+        self.snapshot().await
+    }
+
+    /// [`Self::amend`], signed by `actor` wherever its key is held.
+    pub async fn amend_as(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        rules: ConstitutionRules,
+        at_ms: u64,
+    ) -> Result<MootSnapshot, MootError> {
+        self.governance.amend_as(actor, rules, at_ms).await?;
+        self.refresh_retention_authority().await?;
+        self.snapshot().await
+    }
+
     /// Amend the constitution and atomically switch future checkpoint
     /// admission to the accepted authority revision.
     pub async fn amend(

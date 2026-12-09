@@ -154,6 +154,33 @@ impl<B: Backend + Clone> MootGovernance<B> {
         self.snapshot().await
     }
 
+    /// [`Self::found`], signed by `founder` wherever its key is held
+    /// (dramatis persona document D92).
+    pub async fn found_as(
+        &self,
+        founder: &dyn stickleback::WriterKey,
+        parent_constitution: Option<Digest>,
+        divergence_point: Option<Digest>,
+        rules: ConstitutionRules,
+        at_ms: u64,
+    ) -> Result<MootGovernanceSnapshot, MootGovernanceError> {
+        self.store
+            .author_genesis_as(founder, parent_constitution, divergence_point, rules, at_ms)
+            .await?;
+        self.snapshot().await
+    }
+
+    /// [`Self::amend`], signed by `actor` wherever its key is held.
+    pub async fn amend_as(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        rules: ConstitutionRules,
+        at_ms: u64,
+    ) -> Result<MootGovernanceSnapshot, MootGovernanceError> {
+        self.store.author_amendment_as(actor, rules, at_ms).await?;
+        self.snapshot().await
+    }
+
     /// Replace the current clauses under the prior amendment rule.
     pub async fn amend(
         &self,

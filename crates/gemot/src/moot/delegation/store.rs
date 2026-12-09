@@ -9,16 +9,15 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use identity::Ed25519Keypair;
 use muniment::{Backend, MemoryBackend, RedbBackend, StoreError};
 use p2panda_core::{Operation, Topic, VerifyingKey};
 use p2panda_store::topics::TopicStore;
 use stickleback::{
     Admission, DropRecord, MunimentStore, OperationPolicy, OperationProcessor, ProcessError,
-    Reject, StoreTarget, decode_operation_record, operation_record,
+    Reject, SigningRefusal, StoreTarget, WriterKey, decode_operation_record, operation_record,
 };
 
-use super::wire::{MootDelegationExt, from_operation, to_operation, verify};
+use super::wire::{MootDelegationExt, from_operation, to_operation_by, verify};
 use super::{
     ConstitutionRules, MootDelegationError, MootDelegationEvent, MootDelegations, is_moot_scope,
 };
@@ -46,6 +45,9 @@ pub enum MootDelegationStoreError {
     /// Native-drop operation record is malformed.
     #[error("delegation drop record: {0}")]
     Drop(String),
+    /// The author's key did not sign.
+    #[error(transparent)]
+    Signing(#[from] SigningRefusal),
 }
 
 #[derive(Clone, Copy)]
@@ -167,7 +169,7 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
     /// Author and retain a locally preflighted certificate issuance.
     pub async fn author_issue(
         &self,
-        keypair: &Ed25519Keypair,
+        keypair: &dyn WriterKey,
         rules: &ConstitutionRules,
         signed: insigne::delegation::SignedDelegationCertificate,
     ) -> Result<Operation<MootDelegationExt>, MootDelegationStoreError> {
@@ -179,7 +181,7 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
     /// Author and retain a locally preflighted certificate revocation.
     pub async fn author_revoke(
         &self,
-        keypair: &Ed25519Keypair,
+        keypair: &dyn WriterKey,
         rules: &ConstitutionRules,
         signed: insigne::delegation::SignedDelegationRevocation,
     ) -> Result<Operation<MootDelegationExt>, MootDelegationStoreError> {
@@ -225,11 +227,11 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
 
     async fn preflight(
         &self,
-        keypair: &Ed25519Keypair,
+        keypair: &dyn WriterKey,
         rules: &ConstitutionRules,
         event: &MootDelegationEvent,
     ) -> Result<(), MootDelegationStoreError> {
-        if event.signer() != Some(keypair.public_key().to_bytes()) {
+        if event.signer() != Some(keypair.public_key()) {
             return Err(MootDelegationStoreError::WrongAuthor);
         }
         let mut state = self.delegations(rules).await?;
@@ -246,15 +248,17 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
 
     async fn author_event(
         &self,
-        keypair: &Ed25519Keypair,
+        keypair: &dyn WriterKey,
         event: &MootDelegationEvent,
     ) -> Result<Operation<MootDelegationExt>, MootDelegationStoreError> {
-        let author = p2panda_core::SigningKey::from_bytes(&keypair.to_seed()).verifying_key();
+        let author = VerifyingKey::from_bytes(&keypair.public_key())
+            .map_err(|_| SigningRefusal::InvalidWriter)?;
         let (seq_num, backlink) = match self.latest(&author).await? {
             Some(previous) => (previous.header.seq_num + 1, Some(*previous.hash.as_bytes())),
             None => (0, None),
         };
-        let operation = to_operation(keypair, self.moot_id, event, seq_num, backlink);
+        // Signed wherever the key is held (dramatis persona document D92).
+        let operation = to_operation_by(keypair, self.moot_id, event, seq_num, backlink)?;
         self.accept(&operation).await?;
         Ok(operation)
     }
@@ -321,6 +325,7 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::wire::to_operation;
     use identity::delegation::Issue;
     use std::collections::BTreeSet;
 

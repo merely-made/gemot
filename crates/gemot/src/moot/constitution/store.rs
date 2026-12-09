@@ -9,19 +9,20 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use identity::Ed25519Keypair;
 use muniment::{Backend, MemoryBackend, RedbBackend, StoreError};
-use p2panda_core::{Operation, SigningKey, Topic, VerifyingKey};
+use p2panda_core::{Operation, Topic, VerifyingKey};
 use p2panda_store::topics::TopicStore;
 use proofs::Digest;
 use stickleback::{
     Admission, MunimentStore, OperationPolicy, OperationProcessor, ProcessError, Reject,
-    StoreTarget,
+    SigningRefusal, StoreTarget, WriterKey,
 };
 
-use super::wire::{ConstitutionExt, from_operation, verify};
+use super::wire::{ConstitutionExt, from_operation, to_operation_by, verify};
 use super::{
     Constitution, ConstitutionError, ConstitutionEvent, ConstitutionRules, GovernedAction,
-    authorize_governed, to_operation_seed,
+    authorize_governed,
 };
 
 const LOG_ID: u64 = 0;
@@ -44,6 +45,9 @@ pub enum ConstitutionStoreError {
     /// More than one independently valid founder genesis is present.
     #[error("constitution store contains conflicting founder genesis operations")]
     ConflictingFounders,
+    /// The author's key did not sign.
+    #[error(transparent)]
+    Signing(#[from] SigningRefusal),
 }
 
 #[derive(Clone, Copy)]
@@ -259,13 +263,31 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         rules: ConstitutionRules,
         at_ms: u64,
     ) -> Result<Operation<ConstitutionExt>, ConstitutionStoreError> {
+        let founder = Ed25519Keypair::from_seed(signing_seed);
+        self.author_genesis_as(
+            &founder,
+            parent_constitution,
+            divergence_point,
+            rules,
+            at_ms,
+        )
+        .await
+    }
+
+    /// [`Self::author_genesis`], signed by `founder` wherever its key is held
+    /// (dramatis persona document D92).
+    pub async fn author_genesis_as(
+        &self,
+        founder: &dyn WriterKey,
+        parent_constitution: Option<Digest>,
+        divergence_point: Option<Digest>,
+        rules: ConstitutionRules,
+        at_ms: u64,
+    ) -> Result<Operation<ConstitutionExt>, ConstitutionStoreError> {
         if self.constitution().await?.is_some() {
             return Err(ConstitutionError::AlreadyFounded.into());
         }
-        let author = *SigningKey::from_bytes(&signing_seed)
-            .verifying_key()
-            .as_bytes();
-        if author != self.founder {
+        if founder.public_key() != self.founder {
             return Err(ConstitutionError::Unauthorized.into());
         }
         let event = ConstitutionEvent::genesis(
@@ -276,7 +298,7 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
             rules,
             at_ms,
         );
-        self.author_event(signing_seed, &event).await
+        self.author_event(founder, &event).await
     }
 
     /// Author the next amendment under the prior accepted rule.
@@ -286,31 +308,44 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         rules: ConstitutionRules,
         at_ms: u64,
     ) -> Result<Operation<ConstitutionExt>, ConstitutionStoreError> {
+        let actor = Ed25519Keypair::from_seed(signing_seed);
+        self.author_amendment_as(&actor, rules, at_ms).await
+    }
+
+    /// [`Self::author_amendment`], signed by `actor` wherever its key is held.
+    pub async fn author_amendment_as(
+        &self,
+        actor: &dyn WriterKey,
+        rules: ConstitutionRules,
+        at_ms: u64,
+    ) -> Result<Operation<ConstitutionExt>, ConstitutionStoreError> {
         let state = self
             .constitution()
             .await?
             .ok_or(ConstitutionStoreError::NotFounded)?;
-        let actor = *SigningKey::from_bytes(&signing_seed)
-            .verifying_key()
-            .as_bytes();
-        if !authorize_governed(GovernedAction::AmendConstitution, actor, &state) {
+        if !authorize_governed(
+            GovernedAction::AmendConstitution,
+            actor.public_key(),
+            &state,
+        ) {
             return Err(ConstitutionError::Unauthorized.into());
         }
         let event = ConstitutionEvent::amended(state.revision, rules, at_ms);
-        self.author_event(signing_seed, &event).await
+        self.author_event(actor, &event).await
     }
 
     async fn author_event(
         &self,
-        signing_seed: [u8; 32],
+        signer: &dyn WriterKey,
         event: &ConstitutionEvent,
     ) -> Result<Operation<ConstitutionExt>, ConstitutionStoreError> {
-        let author = SigningKey::from_bytes(&signing_seed).verifying_key();
+        let author = VerifyingKey::from_bytes(&signer.public_key())
+            .map_err(|_| SigningRefusal::InvalidWriter)?;
         let (seq_num, backlink) = match self.latest(&author).await? {
             Some(previous) => (previous.header.seq_num + 1, Some(*previous.hash.as_bytes())),
             None => (0, None),
         };
-        let operation = to_operation_seed(signing_seed, self.moot_id, event, seq_num, backlink);
+        let operation = to_operation_by(signer, self.moot_id, event, seq_num, backlink)?;
         self.accept(&operation).await?;
         Ok(operation)
     }
@@ -347,6 +382,7 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::to_operation_seed;
     use super::*;
     use crate::moot::GovernedCheckpointAuthority;
     use identity::{IdentityProvider, InMemoryProvider};

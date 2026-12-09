@@ -9,8 +9,9 @@
 use identity::Ed25519Keypair;
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::operation::validate_operation;
-use p2panda_core::{Body, Hash, Header, Operation, SigningKey};
+use p2panda_core::{Body, Hash, Header, Operation};
 use serde::{Deserialize, Serialize};
+use stickleback::{SigningRefusal, WriterKey, header_by};
 
 use super::ConstitutionEvent;
 
@@ -51,24 +52,42 @@ pub fn to_operation_seed(
     seq_num: u32,
     backlink: Option<[u8; 32]>,
 ) -> Operation<ConstitutionExt> {
-    let signing_key = SigningKey::from_bytes(&signing_seed);
+    to_operation_by(
+        &Ed25519Keypair::from_seed(signing_seed),
+        moot_id,
+        event,
+        seq_num,
+        backlink,
+    )
+    .expect("an in-process key signs")
+}
+
+/// [`to_operation_seed`], signed by `key` wherever it is held (dramatis
+/// persona document D92).
+///
+/// # Errors
+///
+/// [`SigningRefusal`]: the key did not sign.
+pub fn to_operation_by(
+    key: &dyn WriterKey,
+    moot_id: [u8; 32],
+    event: &ConstitutionEvent,
+    seq_num: u32,
+    backlink: Option<[u8; 32]>,
+) -> Result<Operation<ConstitutionExt>, SigningRefusal> {
     let bytes = encode_cbor(event).expect("a constitution event always CBOR-encodes");
     let body = Body::from_bytes(&bytes);
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
-    let header = Header::builder()
+    let builder = Header::builder()
         .body(&bytes)
         .seq_num(seq_num)
-        .backlink(backlink.map(Hash::from))
-        .build(&signing_key, ConstitutionExt { moot_id });
+        .backlink(backlink.map(Hash::from));
+    let header = header_by(key, builder, ConstitutionExt { moot_id })?;
     let hash = header.hash();
-    Operation {
+    Ok(Operation {
         hash,
         header,
         body: Some(body),
-    }
+    })
 }
 
 /// Decode an event without independently verifying its signature.
