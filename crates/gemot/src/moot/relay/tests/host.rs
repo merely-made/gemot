@@ -3,7 +3,7 @@
 
 use super::super::host::{CustodyEpoch, OwnerClock, WorkerAccess, WorkerAuthority};
 use super::*;
-use murm::relay::RelayRequest;
+use murm_relay::RelayRequest;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -336,7 +336,7 @@ async fn durable_host_reopen_preserves_consent_but_requires_a_new_readiness_proo
 async fn worker_shutdown_drains_a_stalled_secure_setup() {
     use super::super::host::{I2pWorker, WorkerAdmission, WorkerLimits, WorkerStop};
     use super::native::{budget, credentials_for, local_policy_for};
-    use murm::relay::{FlowLimits, i2p::I2pRoute};
+    use murm_relay::{FlowLimits, i2p::I2pRoute};
     use transport::i2p::{I2pAddress, I2pSession, Key, TunnelProfile, fixture::SamFixture};
     let fixture = SamFixture::start().await;
     let profile = TunnelProfile::new(2, 2, 2, true).unwrap();

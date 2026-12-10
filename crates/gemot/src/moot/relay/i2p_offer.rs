@@ -4,7 +4,7 @@
 //! Public I2P service faces contain service keys, never contributor ancestry.
 use super::{PoolError, PoolPolicy, PoolTarget};
 use identity::{Ed25519Keypair, Ed25519PublicKey, Ed25519Signature, IdentityProvider};
-use murm::relay::{
+use murm_relay::{
     RelayRequest,
     i2p::{I2pAddress, I2pRelayChannel, I2pRelayStream, I2pRoute, I2pSession},
 };
@@ -124,7 +124,7 @@ impl VerifiedI2pOffer {
         channel: &I2pRelayChannel,
         session: &I2pSession,
         key: &Ed25519Keypair,
-        credentials: murm::Credentials<'_, I>,
+        credentials: murm_relay::Credentials<'_, I>,
     ) -> Result<I2pRelayStream, PoolError> {
         if Instant::now() >= self.expires {
             return Err(PoolError::Unauthorized);

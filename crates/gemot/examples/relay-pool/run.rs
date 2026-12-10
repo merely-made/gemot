@@ -9,8 +9,8 @@ use gemot::moot::relay::{
     host::{I2pWorker, OwnerClock, WorkerAdmission, WorkerAuthority, WorkerStop},
 };
 use identity::IdentityProvider;
-use murm::relay::DeviceBudget;
-use murm::relay::i2p::{I2pRoute, I2pSession};
+use murm_relay::DeviceBudget;
+use murm_relay::i2p::{I2pRoute, I2pSession};
 use murm_sync::IrohOverlay;
 use notochord::{RevocationLedger, SecureIdentityPolicy};
 use serde::Serialize;

@@ -4,11 +4,11 @@
 use super::super::host::{I2pWorker, WorkerAccess, WorkerAdmission, WorkerAuthority, WorkerLimits};
 use super::native::{admission, budget, credentials_for, local_policy_for};
 use super::*;
-use murm::relay::i2p::{
+use murm_relay::i2p::{
     I2P_RECIPIENT_PROTOCOL, I2P_RELAY_PROTOCOL, I2pRelayChannel, I2pRelayStream, I2pRoute,
     I2pSession, TunnelProfile,
 };
-use murm::relay::{FlowLimits, RECIPIENT_PROTOCOL};
+use murm_relay::{FlowLimits, RECIPIENT_PROTOCOL};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::{JoinHandle, JoinSet};
@@ -29,7 +29,7 @@ fn setup(seconds: u64) -> SetupLimits {
 struct Host {
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     task: Option<JoinHandle<()>>,
-    device: murm::relay::DeviceBudget,
+    device: murm_relay::DeviceBudget,
 }
 impl Host {
     async fn stop(mut self) {
@@ -457,7 +457,7 @@ async fn sam_never_satisfies_a_carrier_identity_requirement() {
     );
     assert!(matches!(
         server_task.await.unwrap(),
-        Err(murm::relay::RelayError::Unauthorized)
+        Err(murm_relay::RelayError::Unauthorized)
     ));
     let debug = format!("{client:?} {:?}", route.address);
     assert!(!debug.contains("127.0.0.1") && !debug.contains(route.address.as_str()));

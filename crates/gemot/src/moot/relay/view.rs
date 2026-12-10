@@ -48,7 +48,7 @@ impl PoolAuthorization {
         &self,
         now_ms: u64,
         availability_deadline: tokio::time::Instant,
-    ) -> Result<murm::relay::RelayGrant, PoolError> {
+    ) -> Result<murm_relay::RelayGrant, PoolError> {
         let remaining = self
             .expires_at_ms
             .checked_sub(now_ms)
@@ -61,7 +61,7 @@ impl PoolAuthorization {
         if expires <= tokio::time::Instant::now() {
             return Err(PoolError::Unauthorized);
         }
-        Ok(murm::relay::RelayGrant {
+        Ok(murm_relay::RelayGrant {
             revision: self.revision,
             max_sessions: self.max_sessions,
             max_bytes: self.max_bytes,

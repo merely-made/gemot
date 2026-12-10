@@ -4,9 +4,8 @@
 use super::{PoolError, WorkerAuthority};
 use identity::{Ed25519Keypair, IdentityProvider};
 use muniment::Backend;
-use murm::relay::i2p::{I2pRelayService, I2pRoute, I2pSession};
-use murm::relay::{DeviceBudget, DeviceStats, FlowLimits};
-use murm::{Admission, Credentials};
+use murm_relay::i2p::{I2pRelayService, I2pRoute, I2pSession};
+use murm_relay::{Admission, Credentials, DeviceBudget, DeviceStats, FlowLimits};
 use notochord::{
     LocalNetworkPolicy, NetworkId, ProfileRef, RequestedAction, RevocationLedger,
     SecureIdentityPolicy, TrafficClass,
@@ -139,7 +138,7 @@ where
         admission: WorkerAdmission,
     ) -> Result<Self, PoolError> {
         let security = ServiceSecurityPolicy::noise(
-            transport::Alpn::from_bytes(murm::relay::i2p::I2P_RELAY_PROTOCOL.to_vec()),
+            transport::Alpn::from_bytes(murm_relay::i2p::I2P_RELAY_PROTOCOL.to_vec()),
             None,
             setup.clone(),
         );

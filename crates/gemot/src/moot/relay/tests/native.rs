@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
-use murm::relay::{
-    DeviceBudget, DeviceLimits, FlowLimits, RECIPIENT_PROTOCOL, RELAY_PROTOCOL, RelayChannel,
-    RelayGrant, RelayRequest, RelayService, RelayTarget,
+use murm_relay::{
+    Admission, Credentials, DeviceBudget, DeviceLimits, FlowLimits, RECIPIENT_PROTOCOL,
+    RELAY_PROTOCOL, RelayChannel, RelayGrant, RelayRequest, RelayService, RelayTarget,
 };
-use murm::{Admission, Credentials};
 use notochord::{
     LocalNetworkPolicy, NetworkId, ProfileRef, RequestedAction, RevocationLedger,
     SecureIdentityPolicy, ServiceAccess, ServiceRule, TrafficClass,

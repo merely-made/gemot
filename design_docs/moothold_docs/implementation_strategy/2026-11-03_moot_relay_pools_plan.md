@@ -377,7 +377,7 @@ configuration/route/refusal summaries rather than packet or router logs.
   loopback bridge, and accepts only canonical unblinded b32 service locators.
   The host selects transient or persistent keys. Parent-session termination
   poisons its streams; a restarted provider does not revive old sessions.
-- Murm `relay-i2p`: `I2pRelayChannel` requires Noise and secure Notochord
+- `murm-relay` `i2p` (Murm `relay-i2p` before 2026-12-10): `I2pRelayChannel` requires Noise and secure Notochord
   admission. SAM supplies no Personae authentication; carrier facts remain
   honest `Other`/unauthenticated. A rule requiring carrier identity refuses it.
   `I2pRelayService` accepts only I2P target routes and shares native forwarding's
@@ -563,7 +563,7 @@ does not authorize deleting existing evidence or another lane's output.
 - The stack audit's R25/R26 recommendations are comparisons, not adoption
   receipts. The pinned Spaces README was inspected; no dependency was changed.
 - P2 source/API reuse is implemented in Murm's `transport/src/i2p.rs` and
-  `murm/src/relay/{channel.rs,i2p.rs}` and Gemot's `relay/i2p_offer.rs`. No
+  `relay/src/{channel.rs,i2p.rs}` (in `murm/src/` before 2026-12-10) and Gemot's `relay/i2p_offer.rs`. No
   p2panda-spaces adoption or new group/key orchestration is introduced.
 - P2 public qualification passes on distinct Emissary 0.4.0 and i2pd 3.0.0
   routers, both on this Windows machine, with two-hop inbound/outbound tunnels

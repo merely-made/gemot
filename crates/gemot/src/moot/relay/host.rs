@@ -7,7 +7,7 @@
 
 use super::{LiveOffer, OfferBook, OfferProbe, PoolError, PoolStore, PoolTarget};
 use muniment::Backend;
-use murm::relay::{RelayGrant, RelayRequest};
+use murm_relay::{RelayGrant, RelayRequest};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};

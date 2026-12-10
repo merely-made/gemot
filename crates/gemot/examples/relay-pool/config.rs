@@ -6,7 +6,7 @@ use gemot::moot::relay::{
     host::{WorkerAccess, WorkerLimits},
 };
 use gemot::moot::{AvailabilityPolicy, ErasurePolicy, MootRetentionSettings, PolicyRevision};
-use murm::relay::{DeviceLimits, FlowLimits};
+use murm_relay::{DeviceLimits, FlowLimits};
 use notochord::{LocalNetworkPolicy, ProfileRef, RequestedAction, TrafficClass};
 use serde::Deserialize;
 use std::{
