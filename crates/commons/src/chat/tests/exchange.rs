@@ -159,8 +159,7 @@ async fn identical_signed_ciphertext_survives_native_drop_and_reticulum_tcp() {
     let canonical_record = operation_record(&operation, true);
     let canonical = encode_cbor(&canonical_record).unwrap();
 
-    let protector =
-        CabalKeyring::from_cabal_key(CabalId::new([0xd1; 32]), &CabalKey::new([0xd2; 32]));
+    let protector = FixtureProtector([0xd2; 32]);
     let mut drop_bytes = Vec::new();
     write_protected_drop(
         &mut drop_bytes,

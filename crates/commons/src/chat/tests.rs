@@ -18,13 +18,14 @@ use insigne::delegation::{
     SignedDelegationCertificate, SignedDelegationRevocation,
 };
 use muniment::RedbBackend;
-use murm::{CabalId, CabalKey, CabalKeyring};
 use murm_sync::{IrohOverlay, sync_overlay_topic};
+use p2panda_encryption::crypto::Rng;
+use p2panda_encryption::crypto::xchacha20::{x_aead_decrypt, x_aead_encrypt};
 use personae::{IdentityProvider, InMemoryProvider};
 use servitor::{Mode, Subject, cap_path};
 use stickleback::{
-    DropLimits, DropRecord, decode_operation_record, operation_record, read_protected_drop,
-    write_protected_drop,
+    DropLimits, DropProtector, DropRecord, NativeDropError, decode_operation_record,
+    operation_record, read_protected_drop, write_protected_drop,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use transport::{Alpn, IrohTransport, PeerID, ReticulumInterface, ReticulumTransport, Transport};
@@ -400,6 +401,48 @@ impl OperationPolicy<ChatExt> for UncheckedChat {
             _ => CHAT_LOG,
         };
         Ok(Admission::keep(StoreTarget::new(Topic::from(SPACE), log)))
+    }
+}
+
+/// Protects a drop under one fixed XChaCha20-Poly1305 key: a random nonce,
+/// then the ciphertext, bound to the codec's associated data.
+struct FixtureProtector([u8; 32]);
+
+const FIXTURE_NONCE_LEN: usize = 24;
+
+impl DropProtector for FixtureProtector {
+    fn suite_id(&self) -> u16 {
+        77
+    }
+
+    fn protect(&self, plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>, NativeDropError> {
+        let nonce = Rng::default()
+            .random_array::<FIXTURE_NONCE_LEN>()
+            .map_err(|error| NativeDropError::Protection(error.to_string()))?;
+        let ciphertext = x_aead_encrypt(&self.0, plaintext, nonce, Some(aad))
+            .map_err(|error| NativeDropError::Protection(error.to_string()))?;
+        Ok([nonce.as_slice(), &ciphertext].concat())
+    }
+
+    fn unprotect(
+        &self,
+        protected: &[u8],
+        aad: &[u8],
+        max_plaintext_bytes: u64,
+    ) -> Result<Vec<u8>, NativeDropError> {
+        let (nonce, ciphertext) = protected
+            .split_first_chunk::<FIXTURE_NONCE_LEN>()
+            .ok_or_else(|| NativeDropError::Protection("short envelope".into()))?;
+        let plaintext = x_aead_decrypt(&self.0, ciphertext, *nonce, Some(aad))
+            .map_err(|error| NativeDropError::Protection(error.to_string()))?;
+        if plaintext.len() as u64 > max_plaintext_bytes {
+            return Err(NativeDropError::Limit {
+                limit: "recovered plaintext bytes",
+                actual: plaintext.len() as u64,
+                maximum: max_plaintext_bytes,
+            });
+        }
+        Ok(plaintext)
     }
 }
 
