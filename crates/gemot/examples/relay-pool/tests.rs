@@ -21,7 +21,7 @@ fn value(dir: &std::path::Path) -> Value {
         authority_expires_at_ms: 60_000,
     };
     json!({
-        "version":1,"pool":pool,"device":vec![51u8;32],
+        "version":2,"pool":pool,"device":vec![51u8;32],
         "access":[WorkerAccess{requester:[4;32],target:PoolTarget{id:[61;32],recipient_key:[8;32],max_bytes:32768}}],
         "targets":[{"id":vec![61u8;32],"destination":format!("{}.b32.i2p","a".repeat(52)),"service_key":vec![8u8;32]}],
         "custody_endpoint":"unused-configuration-reference","custody_app":"relay-pool-trial",
@@ -35,7 +35,7 @@ fn value(dir: &std::path::Path) -> Value {
         "local_policy":LocalNetworkPolicy::closed(NetworkId([41;32])),
         "profile":ProfileRef{id:"murm.relay.i2p".into(),revision:1},
         "action":RequestedAction{domain:"mere.network".into(),path:"/services/murm/relay".into(),action:"connect".into()},
-        "class":TrafficClass::Interactive,"outbound_key_salt":b"mere/network-policy/session-signer/v1".to_vec(),
+        "class":TrafficClass::Interactive,
         "device_limits":{"pending":4,"sessions":2,"bytes":65536,"bytes_per_second":65536},
         "flow_limits":{"sessions":2,"bytes":65536,"bytes_per_second":65536,"buffer_bytes":1024,"lifetime_ms":5000,"authority_interval_ms":50},
         "setup_limits":{"timeout_ms":1000,"read_bytes":65536,"write_bytes":65536,"frame_bytes":8192,"frames":32,"io_operations":4096},
@@ -90,18 +90,27 @@ fn disabled_contribution_never_opens_missing_custody_or_state() {
 fn key_scope_collisions_are_refused_before_custody() {
     let dir = tempfile::tempdir().unwrap();
     let original = value(dir.path());
-    let control = gemot::moot::relay::control_salt([41; 32], [51; 32]);
-    let device = gemot::moot::relay::device_salt([41; 32], [51; 32]);
-    for field in ["outbound_key_salt", "group_sealing_salt"] {
-        for collision in [&control, &device] {
-            let mut bad = original.clone();
-            bad[field] = json!(collision);
-            assert!(load(dir.path(), &bad).is_err());
-        }
+    let pool_signing = [
+        gemot::moot::relay::control_binding_salt([41; 32], [51; 32]),
+        gemot::moot::relay::contribution_binding_salt([41; 32], [51; 32]),
+        b"gemot/relay/record/v1/".to_vec(),
+        super::config::SESSION_SIGNER_SALT.to_vec(),
+    ];
+    for collision in pool_signing {
+        let mut bad = original.clone();
+        bad["group_sealing_salt"] = json!(collision);
+        assert!(load(dir.path(), &bad).is_err());
     }
-    let mut bad = original;
-    bad["group_sealing_salt"] = bad["outbound_key_salt"].clone();
-    assert!(load(dir.path(), &bad).is_err());
+    let mut unnamed = original.clone();
+    unnamed["device_label"] = json!("  ");
+    assert!(load(dir.path(), &unnamed).is_err());
+    let mut named = original.clone();
+    named["device_label"] = json!("relay-host");
+    assert!(load(dir.path(), &named).is_ok());
+    let mut earlier = original;
+    earlier["version"] = json!(1);
+    earlier["outbound_key_salt"] = json!(super::config::SESSION_SIGNER_SALT);
+    assert!(load(dir.path(), &earlier).is_err());
 }
 
 #[test]
@@ -157,15 +166,17 @@ fn absent_custody_is_bounded_and_creates_no_relay_state() {
 
 #[test]
 fn mismatched_control_ticket_is_refused_before_any_connection() {
-    use identity::IdentityProvider;
+    use gemot::moot::relay::{ControlPeer, PoolCarrier};
+    use identity::{IdentityProvider, InMemoryDeviceKeys, PersonaId};
     let dir = tempfile::tempdir().unwrap();
     let owner = identity::InMemoryProvider::random();
-    let salt = gemot::moot::relay::control_salt([41; 32], [51; 32]);
-    let binding = gemot::moot::relay::ControlPeer {
-        device: [51; 32],
-        attestation: owner.attest_derived_key(&salt).unwrap(),
-    };
-    let key = owner.derive_keypair(&salt).unwrap().public_key().to_bytes();
+    let persona = PersonaId::for_master(&owner.master_public_key().to_bytes());
+    let key = PoolCarrier::Control
+        .keypair(&InMemoryDeviceKeys::from_seed([52; 32]), persona, [41; 32])
+        .unwrap()
+        .public_key()
+        .to_bytes();
+    let binding = ControlPeer::bind(&owner, [41; 32], [51; 32], key).unwrap();
     let right =
         transport::encode_peer_ticket(transport::PeerID::from_bytes(&key).unwrap(), &[]).unwrap();
     let wrong = transport::encode_peer_ticket(
@@ -178,5 +189,47 @@ fn mismatched_control_ticket_is_refused_before_any_connection() {
     assert!(load(dir.path(), &config).is_err());
     config["control_peers"][0]["ticket"] = json!(right);
     assert!(load(dir.path(), &config).is_ok());
+    // A version 1 binding, an attestation in place of a signed carrier.
+    let salt = [b"gemot/relay/control/v1/".as_slice(), &[41; 32], &[51; 32]].concat();
+    config["control_peers"][0]["binding"] =
+        json!({"device":vec![51u8;32],"attestation":owner.attest_derived_key(&salt).unwrap()});
+    assert!(load(dir.path(), &config).is_err());
     assert!(!dir.path().join("bootstrap.json").exists());
+}
+
+/// The sample declaration parses as the one custody takes, validates, and
+/// asks for this pool's carriers, its control binding, the session signer
+/// and the group secret, with no keypair release.
+#[test]
+fn the_sample_declaration_asks_for_carriers_signatures_and_one_secret() {
+    use castellan_client::custody_identity::CustodyIdentity;
+    fn parsed_as<T: serde::de::DeserializeOwned, R>(
+        _: fn(&str, &str, T, std::time::Duration) -> R,
+        bytes: &[u8],
+    ) -> T {
+        serde_json::from_slice(bytes).unwrap()
+    }
+    let declaration = parsed_as(
+        CustodyIdentity::connect_declared_at_timeout,
+        include_bytes!("declaration.json"),
+    );
+    declaration.validate().unwrap();
+    let custody = serde_json::to_value(&declaration.custody).unwrap();
+    let operations = custody["operations"].as_array().unwrap();
+    for wanted in ["release", "attest", "sign", "device_carrier_key"] {
+        assert!(operations.contains(&json!(wanted)), "{wanted}");
+    }
+    assert_eq!(custody["device_labels"], json!([{"prefix":"gemot-relay-"}]));
+    let label = gemot::moot::relay::PoolCarrier::Service.label([41; 32]);
+    assert!(label.starts_with("gemot-relay-"));
+    let acts = custody["acts"].to_string();
+    assert!(acts.contains("gemot/relay/control-binding/v2/"));
+    assert!(acts.contains("mere/network-policy/session-signer/v1"));
+    let secrets = custody["secrets"].as_array().unwrap();
+    assert_eq!(secrets.len(), 1);
+    let group = secrets[0]["name"]["exact"].as_str().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = value(dir.path());
+    config["group_sealing_salt"] = json!(group.as_bytes());
+    assert!(load(dir.path(), &config).is_ok());
 }

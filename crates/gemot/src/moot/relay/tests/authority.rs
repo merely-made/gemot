@@ -138,3 +138,74 @@ async fn relay_grant_cannot_outlive_authority_or_availability() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn sync_reader_hook_requires_operator_authority_even_when_namespace_is_known() {
+    use murm_sync::{AfterHandshakeOutcome, SyncHooks};
+    let (pool, _) = fixture().await;
+    let contribution = PoolContribution::bind(
+        &identity(2),
+        POOL,
+        DEVICE_A,
+        service_key(2),
+        65_536,
+        65_536,
+        2,
+        0,
+        60_000,
+    )
+    .unwrap();
+    let device_key = contribution.service_key;
+    pool.author(&identity(2), PoolEvent::Contribute(contribution), 2)
+        .await
+        .unwrap();
+    let hook = super::super::store::PoolSyncGate {
+        store: pool.clone(),
+        clock: Arc::new(|| 10),
+        control: None,
+    };
+    let topic = p2panda_core::Topic::from(pool.config.coordination);
+    for seed in [2, 3] {
+        assert!(matches!(
+            hook.after_handshake(
+                p2panda_core::VerifyingKey::from_bytes(&root(seed)).unwrap(),
+                &topic
+            )
+            .await,
+            AfterHandshakeOutcome::Accept
+        ));
+    }
+    assert!(matches!(
+        hook.after_handshake(
+            p2panda_core::VerifyingKey::from_bytes(&device_key).unwrap(),
+            &topic
+        )
+        .await,
+        AfterHandshakeOutcome::Accept
+    ));
+    for seed in [4, 5] {
+        assert!(matches!(
+            hook.after_handshake(
+                p2panda_core::VerifyingKey::from_bytes(&root(seed)).unwrap(),
+                &topic
+            )
+            .await,
+            AfterHandshakeOutcome::Reject
+        ));
+    }
+    pool.moot
+        .update_membership_for_identity(
+            &identity(1),
+            MootMembershipAction::Remove { member: root(2) },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        hook.after_handshake(
+            p2panda_core::VerifyingKey::from_bytes(&device_key).unwrap(),
+            &topic
+        )
+        .await,
+        AfterHandshakeOutcome::Reject
+    ));
+}

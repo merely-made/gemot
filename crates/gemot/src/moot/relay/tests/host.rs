@@ -17,10 +17,8 @@ fn access() -> Vec<WorkerAccess> {
         },
     }]
 }
-fn key() -> identity::Ed25519Keypair {
-    identity(2)
-        .derive_keypair(&device_salt(POOL, DEVICE_A))
-        .unwrap()
+fn key() -> identity::DeviceKeypair {
+    carrier(2, PoolCarrier::Service)
 }
 fn request() -> RelayRequest {
     RelayRequest {
@@ -190,15 +188,10 @@ async fn private_control_keys_are_scoped_and_rechecked_against_real_membership()
     use super::super::store::{PoolSyncGate, control_bindings};
     use murm_sync::{AfterHandshakeOutcome, SyncHooks};
     let pool = records().await;
-    let peer = ControlPeer {
-        device: DEVICE_A,
-        attestation: identity(2)
-            .attest_derived_key(&control_salt(POOL, DEVICE_A))
-            .unwrap(),
-    };
+    let private_key = carrier(2, PoolCarrier::Control).public_key().to_bytes();
+    let peer = ControlPeer::bind(&identity(2), POOL, DEVICE_A, private_key).unwrap();
     assert!(control_bindings([99; 32], vec![peer.clone()]).is_err());
     assert!(control_bindings(POOL, vec![peer.clone(), peer.clone()]).is_err());
-    let private_key = *peer.attestation.derived();
     assert_ne!(private_key, key().public_key().to_bytes());
     let gate = PoolSyncGate {
         store: pool.clone(),
@@ -385,6 +378,7 @@ async fn worker_shutdown_drains_a_stalled_secure_setup() {
             ..Default::default()
         },
         provider.clone(),
+        carriers(2),
         WorkerAdmission {
             policy: Arc::new(local_policy_for("murm.relay.i2p", false)),
             ledger: Arc::new(notochord::RevocationLedger::default()),
@@ -392,7 +386,6 @@ async fn worker_shutdown_drains_a_stalled_secure_setup() {
             profile: credentials.profile,
             action: credentials.action,
             class: credentials.class,
-            outbound_key_salt: b"mere/network-policy/session-signer/v1".to_vec(),
         },
     )
     .unwrap();
@@ -450,14 +443,8 @@ async fn scoped_operator_endpoints_replicate_existing_encrypted_pool_records() {
         source(source_keys),
     )
     .unwrap();
-    let left_identity = identity(2);
-    let right_identity = identity(3);
-    let left_key = left_identity
-        .derived_keypair(&control_salt(POOL, DEVICE_A))
-        .unwrap();
-    let right_key = right_identity
-        .derived_keypair(&control_salt(POOL, DEVICE_B))
-        .unwrap();
+    let left_key = carrier(2, PoolCarrier::Control);
+    let right_key = carrier(3, PoolCarrier::Control);
     let left = IrohOverlay::builder()
         .gossip()
         .mount(std::sync::Arc::new(
@@ -472,18 +459,20 @@ async fn scoped_operator_endpoints_replicate_existing_encrypted_pool_records() {
         ))
         .await
         .unwrap();
-    let left_peer = ControlPeer {
-        device: DEVICE_A,
-        attestation: left_identity
-            .attest_derived_key(&control_salt(POOL, DEVICE_A))
-            .unwrap(),
-    };
-    let right_peer = ControlPeer {
-        device: DEVICE_B,
-        attestation: right_identity
-            .attest_derived_key(&control_salt(POOL, DEVICE_B))
-            .unwrap(),
-    };
+    let left_peer = ControlPeer::bind(
+        &identity(2),
+        POOL,
+        DEVICE_A,
+        left_key.public_key().to_bytes(),
+    )
+    .unwrap();
+    let right_peer = ControlPeer::bind(
+        &identity(3),
+        POOL,
+        DEVICE_B,
+        right_key.public_key().to_bytes(),
+    )
+    .unwrap();
     let (endpoint, gossip) = left.space_parts().unwrap();
     let first = source_pool
         .join_with_control_peers(&endpoint, &gossip, Arc::new(|| 10), vec![right_peer])

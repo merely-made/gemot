@@ -6,9 +6,8 @@ use super::custody::{Receiving, group_keys};
 use gemot::moot::Moot;
 use gemot::moot::relay::{
     ControlPeer, PoolStore,
-    host::{I2pWorker, OwnerClock, WorkerAdmission, WorkerAuthority, WorkerStop},
+    host::{I2pWorker, OwnerClock, WorkerAdmission, WorkerAuthority, WorkerCarriers, WorkerStop},
 };
-use identity::IdentityProvider;
 use murm_relay::DeviceBudget;
 use murm_relay::i2p::{I2pRoute, I2pSession};
 use murm_sync::IrohOverlay;
@@ -74,12 +73,16 @@ pub fn run(config: Config) -> Result<(), &'static str> {
     let Receiving {
         custody,
         epoch,
-        control,
-        device,
-        retained,
+        operator,
+        carriers,
         storage,
         keys,
     } = super::custody::open(&config)?;
+    let super::custody::Carriers {
+        service: worker_key,
+        control: control_key,
+        outbound,
+    } = carriers;
     let key_source = Arc::new(RwLock::new(keys));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -93,7 +96,6 @@ pub fn run(config: Config) -> Result<(), &'static str> {
         let pool=PoolStore::new(moot.clone(),muniment::RedbBackend::open(&config.pool_database).map_err(|_|"pool state unavailable")?,
             config.pool.clone(),Arc::new(move ||read_keys.read().unwrap_or_else(|p|p.into_inner()).clone()))
             .map_err(|_|"pool policy refused")?;
-        let control_key=retained.derived_keypair(&control).map_err(|_|"control key unavailable")?;
         let carrier=IrohOverlay::builder().gossip().mount(Arc::new(IrohTransport::builder_for(&control_key).bind().await.map_err(|_|"control endpoint unavailable")?)).await.map_err(|_|"control endpoint unavailable")?;
         let result=async {
             let (endpoint,gossip)=carrier.space_parts().ok_or("control sync unavailable")?;
@@ -103,12 +105,11 @@ pub fn run(config: Config) -> Result<(), &'static str> {
                 config.control_peers.iter().map(|p|p.binding.clone()).collect()).await.map_err(|_|"operator sync refused")?;
             for peer in &config.control_peers {
                 let added=carrier.add_peer_ticket(&peer.ticket).await.map_err(|_|"control peer unavailable")?;
-                let expected=PeerID::from_bytes(peer.binding.attestation.derived()).map_err(|_|"control peer key refused")?;
+                let expected=PeerID::from_bytes(&peer.binding.carrier).map_err(|_|"control peer key refused")?;
                 if added!=expected {return Err("control ticket binding refused");}
             }
             let session=I2pSession::create(Bridge::new(config.sam),Key::Transient,config.tunnels.profile()?,
                 ms(config.session_timeout_ms)).await.map_err(|_|"I2P provider unavailable")?;
-            let worker_key=retained.derive_keypair(&device).map_err(|_|"worker key unavailable")?;
             let watch=custody.clone();
             let authority=WorkerAuthority::new(pool,config.device,worker_key.public_key().to_bytes(),config.access.clone(),
                 clock.clone(),Arc::new(move ||watch.custody_epoch()),ms(config.availability_ms)).map_err(|_|"worker authority refused")?;
@@ -120,12 +121,16 @@ pub fn run(config: Config) -> Result<(), &'static str> {
             let targets=config.targets.iter().map(|t|Ok((t.id,I2pRoute {address:I2pAddress::parse(&t.destination)
                 .map_err(|_|"target refused")?,service_key:t.service_key}))).collect::<Result<Vec<_>,&'static str>>()?;
             let worker=I2pWorker::new(authority.clone(),session.clone(),targets,DeviceBudget::new(config.device_limits.limits())
-                .map_err(|_|"device limits refused")?,config.flow_limits.limits(),config.setup_limits.limits(),retained.clone(),
+                .map_err(|_|"device limits refused")?,config.flow_limits.limits(),config.setup_limits.limits(),custody.clone(),
+                // The outgoing hello signs in custody under Notochord's session signer;
+                // a target admits that leg by BoundChannelApplicationProof (D108).
+                WorkerCarriers {service:worker_key.clone(),outbound},
                 WorkerAdmission {policy:Arc::new(config.local_policy.clone()),ledger:Arc::new(RevocationLedger::default()),
                     identity:SecureIdentityPolicy::MatchCarrierWhenPresent,profile:config.profile.clone(),action:config.action.clone(),
-                    class:config.class,outbound_key_salt:config.outbound_key_salt.clone()}).map_err(|_|"worker composition refused")?;
+                    class:config.class}).map_err(|_|"worker composition refused")?;
             let bootstrap=Bootstrap {audience:"operators",control_ticket:carrier.ticket().await.map_err(|_|"control export unavailable")?,
-                control_binding:ControlPeer{device:config.device,attestation:retained.attest_derived_key(&control).map_err(|_|"control attestation unavailable")?},
+                control_binding:ControlPeer::bind(custody.as_ref(),config.pool.pool,config.device,control_key.public_key().to_bytes())
+                    .map_err(|_|"control binding unavailable")?,
                 worker_destination:session.address().map_err(|_|"worker route unavailable")?.as_str().into(),
                 worker_key:worker_key.public_key().to_bytes(),readiness:"local-session-only"};
             let output=OpenOptions::new().write(true).create_new(true).open(&config.private_export).map_err(|_|"private bootstrap output refused")?;
@@ -141,7 +146,7 @@ pub fn run(config: Config) -> Result<(), &'static str> {
                     if Instant::now()>=end || config.stop_file.try_exists().unwrap_or(true) {break;}
                     if custody.custody_epoch()!=Some(epoch) {stop_failure=Some("custody binding ended");break;}
                     let Ok(keys)=group_keys(&storage,&config.group_store,&config.group_record,config.group_id,
-                        retained.master_public_key().to_bytes()) else {
+                        operator) else {
                         stop_failure=Some("group state reload refused");break;
                     };
                     *key_source.write().unwrap_or_else(|p|p.into_inner())=keys;

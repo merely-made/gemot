@@ -3,21 +3,31 @@
 
 //! Shared receiving setup. This opens custody and the existing sealed group
 //! record; it creates no governed state, control endpoint or I2P session.
+//! The pool's three keys are this device's carriers under the pool's labels,
+//! and the group sealing key is a released secret (dramatis persona document
+//! D108, D93); no keypair is released.
 
 use super::config::{Config, ms, read};
 use castellan_client::custody_identity::CustodyIdentity;
-use gemot::moot::relay::{control_salt, device_salt};
+use gemot::moot::relay::PoolCarrier;
 use identity::sealed_record_storage::SealedRecordStorage;
-use identity::{IdentityProvider, RetainedKeys};
+use identity::{DeviceKeypair, IdentityProvider, PersonaId};
 use std::{path::Path, sync::Arc};
 use stickleback::{DataKeyring, GroupSession, GroupSessionId};
+
+/// This device's carriers for the configured pool.
+pub struct Carriers {
+    pub service: DeviceKeypair,
+    pub control: DeviceKeypair,
+    pub outbound: DeviceKeypair,
+}
 
 pub struct Receiving {
     pub custody: Arc<CustodyIdentity>,
     pub epoch: u64,
-    pub control: Vec<u8>,
-    pub device: Vec<u8>,
-    pub retained: Arc<RetainedKeys>,
+    /// The open persona's root, the group session's expected operator.
+    pub operator: [u8; 32],
+    pub carriers: Carriers,
     pub storage: SealedRecordStorage,
     pub keys: Arc<DataKeyring>,
 }
@@ -41,30 +51,30 @@ pub fn open(config: &Config) -> Result<Receiving, &'static str> {
         return Err("custody epoch evidence unavailable");
     }
     let epoch = custody.custody_epoch().ok_or("custody locked")?;
-    let control = control_salt(config.pool.pool, config.device);
-    let device = device_salt(config.pool.pool, config.device);
-    let retained = Arc::new(
-        RetainedKeys::capture(
-            custody.as_ref(),
-            &[
-                control.clone(),
-                device.clone(),
-                config.outbound_key_salt.clone(),
-            ],
-        )
-        .map_err(|_| "scoped custody release refused")?,
-    );
+    let operator = custody.master_public_key().to_bytes();
+    let persona = PersonaId::for_master(&operator);
+    let device = custody.device_keys(config.device_label.clone());
+    let pool = config.pool.pool;
+    let carrier = |role: PoolCarrier| {
+        role.keypair(&device, persona, pool)
+            .map_err(|_| "device carrier refused")
+    };
+    let carriers = Carriers {
+        service: carrier(PoolCarrier::Service)?,
+        control: carrier(PoolCarrier::Control)?,
+        outbound: carrier(PoolCarrier::Outbound)?,
+    };
     let sealing = custody
-        .derive_keypair(&config.group_sealing_salt)
+        .derive_secret(&config.group_sealing_salt)
         .map_err(|_| "group custody release refused")?;
-    let storage = SealedRecordStorage::open_with_key(&config.group_store, sealing.to_seed());
+    let storage = SealedRecordStorage::open_with_key(&config.group_store, *sealing);
     drop(sealing);
     let keys = group_keys(
         &storage,
         &config.group_store,
         &config.group_record,
         config.group_id,
-        retained.master_public_key().to_bytes(),
+        operator,
     )?;
     custody
         .status_timeout(ms(config.custody_timeout_ms))
@@ -75,9 +85,8 @@ pub fn open(config: &Config) -> Result<Receiving, &'static str> {
     Ok(Receiving {
         custody,
         epoch,
-        control,
-        device,
-        retained,
+        operator,
+        carriers,
         storage,
         keys,
     })
@@ -85,7 +94,7 @@ pub fn open(config: &Config) -> Result<Receiving, &'static str> {
 
 pub fn check(config: &Config) -> Result<(), &'static str> {
     let receiving = open(config)?;
-    // Forget the SDK's cache and drop every caller-owned scoped key on return.
+    // Forget the SDK's cache and drop every carrier on return.
     // This does not lock or switch the operator's resident.
     receiving.custody.forget();
     println!(

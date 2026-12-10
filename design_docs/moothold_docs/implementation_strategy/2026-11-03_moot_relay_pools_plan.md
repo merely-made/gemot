@@ -459,15 +459,15 @@ Audience is the trial's named members. Keep P2's I2P-only profile on both legs.
 2. **Runner implemented; operator custody receiving run open.** The opt-in
    `relay-pool` example uses `relay-pool-runner` and existing Castellan client
    releases, founded Moot/Redb records and an existing sealed GroupSession.
-   `PoolStore::join_with_control_peers` authenticates separately scoped,
-   attested operator keys, avoiding direct reuse of the public worker key.
+   `PoolStore::join_with_control_peers` authenticates each operator's control
+   carrier, bound by the owner's signature, apart from the public worker key.
    Existing group ownership supplies rotations; the runner reloads its record.
    Its create-new bootstrap is operator-private and denotes local readiness;
    a directory issuer still needs a remote probe before signing client offers.
    `check <config>` is inert. `custody-check <config>` shares startup's scoped
    releases and sealed-group read, with a fresh status/authoritative epoch
    fence; it opens no relay transports. The record must belong to the custody
-   persona and configured group. Four key scopes must be distinct. Receiving
+   persona and configured group. The group salt must name no signing key. Receiving
    instructions live with the example; actual owner grants/lock delivery stay open.
    `run <config>` owns process/sync/session lifetime and explicit resource/time bounds.
    Fresh checkpoint evidence requires a newly verified host binding; local
@@ -571,8 +571,8 @@ does not authorize deleting existing evidence or another lane's output.
   sessions; restart requires a fresh session/alias. Public membership, service
   linkability and direct operator control metadata retain their stated bounds.
 - P3a host composition now lives under `relay/host`; the worker fixture reuses
-  it. `relay/control.rs` binds private control endpoints through existing
-  Personae attestations. Local/public same-host tests establish software
+  it. `relay/control.rs` binds private control endpoints by the owner's signature
+  over a device carrier (Dramatis D108). Local/public same-host tests establish software
   behavior, while operator custody receiving and independent deployment remain open.
 - Fresh i2pd data roots need the reviewed public certificate bundle; `scripts/relay_fleet_run.py` pins it and retains verified reseeding. A passing `--version` is not router readiness.
 
@@ -597,3 +597,4 @@ These describe protocol capabilities; receiving qualification is in the receipt.
   SSH with a fixed weekly limit. Operator/group state and independent uplinks stay open.
 - 2026-11-04: executed the single-operator public three-router fixture with two-hop
   encryption/refusal/failover/withdrawal controls; live custody and distributed application workers stay open.
+- 2026-12-10: the worker's service, control and outbound keys are device carriers per pool, bound by version 2 contributions and control peers signed in custody; targets admit the outgoing leg by its bound proof (Dramatis persona document D108).

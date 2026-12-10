@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{
-    PoolError, PoolEvent, PoolKeys, PoolPolicy, PoolView, RELAY_POOL_LANE, device_salt,
-    record_salt, relay_cap,
+    PoolError, PoolEvent, PoolKeys, PoolPolicy, PoolView, RELAY_POOL_LANE, record_salt, relay_cap,
 };
 use crate::moot::{Moot, MootAuthorizationRequest};
-use identity::{AttestationKeys, IdentityProvider};
+use identity::IdentityProvider;
 use insigne::DerivedKeyAttestation;
 use muniment::Backend;
 use murm_sync::{AfterHandshakeOutcome, JoinedSpace, PeerSource, SpaceHost, SyncHooks};
@@ -71,16 +70,9 @@ fn decode(
         return Err(PoolError::Unauthorized);
     }
     if let PoolEvent::Contribute(c) = &record.event {
-        let checked = c
-            .device_attestation
-            .check(&device_salt(policy.pool, c.device))
-            .map_err(|_| PoolError::Invalid)?;
-        if *checked.master() != owner
-            || c.device_attestation
-                .derived_public_key()
-                .map_err(|_| PoolError::Invalid)?
-                .to_bytes()
-                != c.service_key
+        // Version 2 alone: the owner's signature binds the device's service
+        // carrier (dramatis persona document D108).
+        if c.owner(policy.pool)? != owner
             || c.max_sessions == 0
             || c.max_sessions > 256
             || c.max_bytes == 0
@@ -268,20 +260,7 @@ impl<B: Backend + Clone> PoolStore<B> {
         event: PoolEvent,
         now_ms: u64,
     ) -> Result<Operation<PoolExt>, PoolError> {
-        let _lock = self.mutation.lock().await;
-        let previous = self.operations().await?;
-        let entries: Vec<_> = previous
-            .iter()
-            .map(|op| CausalEntry::from_operation(op, 0u64, op.header.extensions.parents.clone()))
-            .collect();
         let salt = record_salt(self.config.pool, &event);
-        let writer = identity
-            .derived_public_key(&salt)
-            .map_err(|_| PoolError::Invalid)?
-            .to_bytes();
-        let (seq_num, backlink) =
-            author_head(&entries, writer, &0).map_err(|_| PoolError::Invalid)?;
-        let parents = complete_frontier(&entries).map_err(|_| PoolError::Invalid)?;
         let record = Record {
             moot: self.config.moot.0,
             event,
@@ -291,14 +270,38 @@ impl<B: Backend + Clone> PoolStore<B> {
                 .map_err(|_| PoolError::Invalid)?,
         };
         let plain = encode_cbor(&record).map_err(|_| PoolError::Invalid)?;
+        self.author_plain(identity, &salt, &plain, now_ms).await
+    }
+
+    /// Seal, sign and accept an encoded record under `salt`'s writer.
+    pub(super) async fn author_plain<I: IdentityProvider + ?Sized>(
+        &self,
+        identity: &I,
+        salt: &[u8],
+        plain: &[u8],
+        now_ms: u64,
+    ) -> Result<Operation<PoolExt>, PoolError> {
+        let _lock = self.mutation.lock().await;
+        let previous = self.operations().await?;
+        let entries: Vec<_> = previous
+            .iter()
+            .map(|op| CausalEntry::from_operation(op, 0u64, op.header.extensions.parents.clone()))
+            .collect();
+        let writer = identity
+            .derived_public_key(salt)
+            .map_err(|_| PoolError::Invalid)?
+            .to_bytes();
+        let (seq_num, backlink) =
+            author_head(&entries, writer, &0).map_err(|_| PoolError::Invalid)?;
+        let parents = complete_frontier(&entries).map_err(|_| PoolError::Invalid)?;
         let envelope = (self.keys)()
-            .seal_random(&plain)
+            .seal_random(plain)
             .map_err(|_| PoolError::Invalid)?;
         let body = encode_cbor(&envelope).map_err(|_| PoolError::Invalid)?;
         // Signed where `identity` keeps the key (dramatis persona document D92).
         let sign = |bytes: &[u8]| {
             identity
-                .sign_derived(&salt, bytes)
+                .sign_derived(salt, bytes)
                 .map(|(_, signature)| signature)
                 .map_err(|error| error.to_string())
         };

@@ -12,6 +12,7 @@ use muniment::MemoryBackend;
 use std::sync::{Arc, RwLock};
 use stickleback::{DataKeyring, GroupSession, GroupSessionId};
 mod authority;
+mod binding;
 #[cfg(feature = "relay-pool-i2p")]
 mod i2p;
 #[cfg(feature = "relay-pool-i2p")]
@@ -29,6 +30,22 @@ fn identity(seed: u8) -> InMemoryProvider {
 }
 fn root(seed: u8) -> [u8; 32] {
     identity(seed).master_public_key().to_bytes()
+}
+/// The carrier `seed`'s machine holds for the pool, as custody would make it.
+fn carrier(seed: u8, role: PoolCarrier) -> identity::DeviceKeypair {
+    let keys = identity::InMemoryDeviceKeys::from_seed([seed; 32]);
+    role.keypair(&keys, identity::PersonaId::for_master(&root(seed)), POOL)
+        .unwrap()
+}
+#[cfg(feature = "relay-pool-i2p")]
+fn carriers(seed: u8) -> super::host::WorkerCarriers {
+    super::host::WorkerCarriers {
+        service: carrier(seed, PoolCarrier::Service),
+        outbound: carrier(seed, PoolCarrier::Outbound),
+    }
+}
+fn service_key(seed: u8) -> [u8; 32] {
+    carrier(seed, PoolCarrier::Service).public_key().to_bytes()
 }
 
 pub(super) fn retention() -> MootRetentionSettings {
@@ -146,8 +163,18 @@ async fn fixture() -> (PoolStore<MemoryBackend>, Arc<RwLock<Arc<DataKeyring>>>) 
 
 fn contribution(seed: u8, device: [u8; 32]) -> PoolEvent {
     PoolEvent::Contribute(
-        PoolContribution::attest(&identity(seed), POOL, device, 65_536, 65_536, 2, 0, 60_000)
-            .unwrap(),
+        PoolContribution::bind(
+            &identity(seed),
+            POOL,
+            device,
+            service_key(seed),
+            65_536,
+            65_536,
+            2,
+            0,
+            60_000,
+        )
+        .unwrap(),
     )
 }
 async fn target(pool: &PoolStore<MemoryBackend>) {
@@ -360,9 +387,7 @@ async fn fresh_probe_is_required_and_responses_cannot_be_replayed() {
     let mut offers = OfferBook::default();
     assert!(offers.candidates(&view).is_empty());
     let probe = offers.probe(&view, DEVICE_A, 500, 3).unwrap();
-    let device = identity(2)
-        .derive_keypair(&device_salt(POOL, DEVICE_A))
-        .unwrap();
+    let device = carrier(2, PoolCarrier::Service);
     let signature = device.sign(&probe.signing_bytes()).to_bytes();
     assert!(offers.confirm(&view, &probe, signature).is_ok());
     assert!(offers.confirm(&view, &probe, signature).is_err());
@@ -525,66 +550,4 @@ async fn durable_cold_reopen_restores_signed_consent_but_no_availability() {
     assert_eq!(view.revision, before);
     assert!(view.contribution(DEVICE_A).is_some());
     assert!(OfferBook::default().candidates(&view).is_empty());
-}
-
-#[tokio::test]
-async fn sync_reader_hook_requires_operator_authority_even_when_namespace_is_known() {
-    use murm_sync::{AfterHandshakeOutcome, SyncHooks};
-    let (pool, _) = fixture().await;
-    let contribution =
-        PoolContribution::attest(&identity(2), POOL, DEVICE_A, 65_536, 65_536, 2, 0, 60_000)
-            .unwrap();
-    let device_key = contribution.service_key;
-    pool.author(&identity(2), PoolEvent::Contribute(contribution), 2)
-        .await
-        .unwrap();
-    let hook = super::store::PoolSyncGate {
-        store: pool.clone(),
-        clock: Arc::new(|| 10),
-        control: None,
-    };
-    let topic = p2panda_core::Topic::from(pool.config.coordination);
-    for seed in [2, 3] {
-        assert!(matches!(
-            hook.after_handshake(
-                p2panda_core::VerifyingKey::from_bytes(&root(seed)).unwrap(),
-                &topic
-            )
-            .await,
-            AfterHandshakeOutcome::Accept
-        ));
-    }
-    assert!(matches!(
-        hook.after_handshake(
-            p2panda_core::VerifyingKey::from_bytes(&device_key).unwrap(),
-            &topic
-        )
-        .await,
-        AfterHandshakeOutcome::Accept
-    ));
-    for seed in [4, 5] {
-        assert!(matches!(
-            hook.after_handshake(
-                p2panda_core::VerifyingKey::from_bytes(&root(seed)).unwrap(),
-                &topic
-            )
-            .await,
-            AfterHandshakeOutcome::Reject
-        ));
-    }
-    pool.moot
-        .update_membership_for_identity(
-            &identity(1),
-            MootMembershipAction::Remove { member: root(2) },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(
-        hook.after_handshake(
-            p2panda_core::VerifyingKey::from_bytes(&device_key).unwrap(),
-            &topic
-        )
-        .await,
-        AfterHandshakeOutcome::Reject
-    ));
 }

@@ -103,9 +103,7 @@ pub(super) async fn run_on_routers(
     let mut offers = OfferBook::default();
     for (seed, device) in [(2, DEVICE_A), (3, DEVICE_B)] {
         let probe = offers.probe(&view, device, 120_000, now()).unwrap();
-        let key = identity(seed)
-            .derive_keypair(&device_salt(POOL, device))
-            .unwrap();
+        let key = carrier(seed, PoolCarrier::Service);
         offers
             .confirm(&view, &probe, key.sign(&probe.signing_bytes()).to_bytes())
             .unwrap();

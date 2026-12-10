@@ -19,6 +19,10 @@ use std::{
 use transport::i2p::TunnelProfile;
 use transport::security::SetupLimits;
 
+/// Notochord's session signer, under which each outgoing hello is signed in
+/// custody; a recipient admits the outgoing leg by that bound proof.
+pub const SESSION_SIGNER_SALT: &[u8] = b"mere/network-policy/session-signer/v1";
+
 /// All files are operator-private. No root seed or group secret is a config field.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +36,10 @@ pub struct Config {
     pub custody_app: String,
     pub custody_declaration: PathBuf,
     pub custody_timeout_ms: u64,
+    /// This machine's name, which mints its device identity when it has none
+    /// (dramatis persona document D97). Absent, custody uses the one it holds.
+    #[serde(default)]
+    pub device_label: Option<String>,
     pub group_store: PathBuf,
     pub group_record: PathBuf,
     pub group_sealing_salt: Vec<u8>,
@@ -48,7 +56,6 @@ pub struct Config {
     pub profile: ProfileRef,
     pub action: RequestedAction,
     pub class: TrafficClass,
-    pub outbound_key_salt: Vec<u8>,
     pub device_limits: Device,
     pub flow_limits: Flow,
     pub setup_limits: Setup,
@@ -239,7 +246,7 @@ impl Config {
         {
             return Err("absolute private paths and a relative group record required");
         }
-        if self.version != 1
+        if self.version != 2
             || !self.sam.ip().is_loopback()
             || !self.tunnels.publish
             || self.run_ms == 0
@@ -252,7 +259,10 @@ impl Config {
             || self.custody_app.is_empty()
             || self.custody_endpoint.is_empty()
             || self.group_sealing_salt.is_empty()
-            || self.outbound_key_salt.is_empty()
+            || self
+                .device_label
+                .as_ref()
+                .is_some_and(|label| label.trim().is_empty())
             || self.access.is_empty()
             || self.access.len() > 256
             || self.targets.is_empty()
@@ -276,20 +286,14 @@ impl Config {
             return Err("configuration bounds refused");
         }
         self.tunnels.profile()?;
-        // Public worker identity, private control identity and group storage
-        // protection must not become the same key through configuration.
-        let control = gemot::moot::relay::control_salt(self.pool.pool, self.device);
-        let device = gemot::moot::relay::device_salt(self.pool.pool, self.device);
-        let salts = [
-            &control,
-            &device,
-            &self.outbound_key_salt,
-            &self.group_sealing_salt,
-        ];
-        for (index, salt) in salts.iter().enumerate() {
-            if salts[..index].contains(salt) {
-                return Err("custody key scopes overlap");
-            }
+        // The carriers are device keys, apart from every derived key. The group
+        // salt is a released secret and must never name a key the pool signs
+        // with: its records and bindings (`gemot/relay/`) and Notochord's
+        // session signer (dramatis persona document D93).
+        if self.group_sealing_salt.starts_with(b"gemot/relay/")
+            || self.group_sealing_salt == SESSION_SIGNER_SALT
+        {
+            return Err("custody key scopes overlap");
         }
         for target in &self.targets {
             transport::i2p::I2pAddress::parse(&target.destination)
@@ -298,16 +302,13 @@ impl Config {
         for peer in &self.control_peers {
             let (ticket_key, _) = transport::decode_peer_ticket(&peer.ticket)
                 .map_err(|_| "control ticket refused")?;
-            if ticket_key.to_bytes() != *peer.binding.attestation.derived() {
+            let (carrier, _) = peer
+                .binding
+                .binding(self.pool.pool)
+                .map_err(|_| "control peer binding refused")?;
+            if ticket_key.to_bytes() != carrier {
                 return Err("control ticket binding refused");
             }
-            peer.binding
-                .attestation
-                .check(&gemot::moot::relay::control_salt(
-                    self.pool.pool,
-                    peer.binding.device,
-                ))
-                .map_err(|_| "control peer binding refused")?;
         }
         Ok(())
     }

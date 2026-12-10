@@ -17,7 +17,9 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 mod worker;
-pub use worker::{I2pWorker, WorkerAdmission, WorkerLimits, WorkerReport, WorkerStop};
+pub use worker::{
+    I2pWorker, WorkerAdmission, WorkerCarriers, WorkerLimits, WorkerReport, WorkerStop,
+};
 
 /// Owner time, absent when its validity/uncertainty policy cannot be satisfied.
 pub type OwnerClock = Arc<dyn Fn() -> Option<u64> + Send + Sync>;

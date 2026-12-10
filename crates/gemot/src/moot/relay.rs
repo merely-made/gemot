@@ -7,6 +7,7 @@
 //! no group/key manager and forwards no payloads. Native relay operation is a
 //! Murm service; I2P host-location privacy remains a separate acceptance gate.
 
+mod binding;
 #[cfg(feature = "relay-pool-i2p")]
 mod i2p_offer;
 #[cfg(feature = "relay-pool-i2p")]
@@ -20,15 +21,17 @@ mod view;
 
 use super::MootId;
 use identity::IdentityProvider;
-use insigne::DerivedKeyAttestation;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use stickleback::DataKeyring;
 
 #[cfg(feature = "relay-pool-i2p")]
 pub use i2p_offer::{I2pClientOffer, VerifiedI2pOffer};
+pub use binding::{
+    BINDING_VERSION, CarrierBinding, PoolCarrier, contribution_binding_salt, control_binding_salt,
+};
 pub use offers::{ClientOffer, LiveOffer, OfferBook, OfferProbe};
-pub use control::{ControlPeer, control_salt};
+pub use control::ControlPeer;
 pub use store::{PoolExt, PoolStore};
 pub use view::{PoolAuthorization, PoolView};
 
@@ -65,15 +68,21 @@ pub struct PoolPolicy {
     pub authority_expires_at_ms: u64,
 }
 
-/// The bounded resource contribution granted by an owner.
+/// The bounded resource contribution granted by an owner. Version 2: the
+/// service key is this device's carrier for the pool, bound by the owner's
+/// signature (dramatis persona document D108).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PoolContribution {
+    /// Record version, [`BINDING_VERSION`]; a version 1 record is refused.
+    pub version: u8,
     /// Unique contribution/device enrollment ID. Withdrawal retires this ID.
     pub device: [u8; 32],
-    /// Device service key attested by the contributing owner.
+    /// The device's service carrier for this pool ([`PoolCarrier::Service`]).
     pub service_key: [u8; 32],
-    /// Verifiable scope/root binding, carried only inside encrypted coordination.
-    pub device_attestation: DerivedKeyAttestation,
+    /// The owner's signature over the pool, enrollment and service key,
+    /// carried only inside encrypted coordination.
+    pub binding: CarrierBinding,
     /// Combined byte ceiling for a forwarded connection.
     pub max_bytes: u64,
     /// Maximum combined bytes per second.
@@ -145,41 +154,57 @@ fn record_salt(pool: [u8; 32], event: &PoolEvent) -> Vec<u8> {
     [b"gemot/relay/record/v1/".as_slice(), &pool, kind, &id].concat()
 }
 
-/// Domain-separated service key for a specific device enrollment.
-pub fn device_salt(pool: [u8; 32], device: [u8; 32]) -> Vec<u8> {
-    [b"gemot/relay/device/v1/".as_slice(), &pool, &device].concat()
-}
-
 impl PoolContribution {
-    /// Bind the caller's explicit resource offer to its scoped device key.
-    pub fn attest<I: IdentityProvider + ?Sized>(
+    /// Bind the caller's explicit resource offer to this device's service
+    /// carrier, signed where `identity` keeps the persona's key.
+    ///
+    /// # Errors
+    /// Whatever the identity refused.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Each bound offer field is explicit; none has a default"
+    )]
+    pub fn bind<I: IdentityProvider + ?Sized>(
         identity: &I,
         pool: [u8; 32],
         device: [u8; 32],
+        service_key: [u8; 32],
         max_bytes: u64,
         bytes_per_second: u64,
         max_sessions: u32,
         not_before_ms: u64,
         expires_at_ms: u64,
     ) -> Result<Self, PoolError> {
-        let salt = device_salt(pool, device);
-        // The public half only; nothing is released (dramatis persona
-        // document D92).
-        let key = identity
-            .derived_public_key(&salt)
-            .map_err(|_| PoolError::Invalid)?;
-        let device_attestation = identity
-            .attest_derived_key(&salt)
-            .map_err(|_| PoolError::Invalid)?;
-        Ok(Self {
+        let binding = CarrierBinding::sign(
+            identity,
+            binding::BindingRole::Contribution,
+            pool,
             device,
-            service_key: key.to_bytes(),
-            device_attestation,
+            service_key,
+        )?;
+        Ok(Self {
+            version: BINDING_VERSION,
+            device,
+            service_key,
+            binding,
             max_bytes,
             bytes_per_second,
             max_sessions,
             not_before_ms,
             expires_at_ms,
         })
+    }
+
+    /// The owner whose signature binds this contribution's service key.
+    pub(crate) fn owner(&self, pool: [u8; 32]) -> Result<[u8; 32], PoolError> {
+        if self.version != BINDING_VERSION {
+            return Err(PoolError::Invalid);
+        }
+        self.binding.check(
+            binding::BindingRole::Contribution,
+            pool,
+            self.device,
+            self.service_key,
+        )
     }
 }

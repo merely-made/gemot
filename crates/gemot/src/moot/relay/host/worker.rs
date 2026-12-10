@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::{PoolError, WorkerAuthority};
-use identity::{Ed25519Keypair, IdentityProvider};
+use identity::{DeviceKeypair, Ed25519Keypair, IdentityProvider};
 use muniment::Backend;
 use murm_relay::i2p::{I2pRelayService, I2pRoute, I2pSession};
 use murm_relay::{Admission, Credentials, DeviceBudget, DeviceStats, FlowLimits};
@@ -32,9 +32,15 @@ pub struct WorkerAdmission {
     pub action: RequestedAction,
     /// Host-selected traffic class.
     pub class: TrafficClass,
-    /// Existing session-signer salt for the recipient's secure identity policy.
-    /// This key stays on the private outgoing leg, distinct from the public worker key.
-    pub outbound_key_salt: Vec<u8>,
+}
+/// This device's carriers for the pool, made by custody under the pool's
+/// labels ([`crate::moot::relay::PoolCarrier`]; dramatis persona document D108).
+pub struct WorkerCarriers {
+    /// The public worker's Noise key, the one the contribution names.
+    pub service: DeviceKeypair,
+    /// The private outgoing leg's Noise key. A target admits it by the
+    /// hello's bound proof, signed in custody, rather than by its key.
+    pub outbound: DeviceKeypair,
 }
 /// Bounded task ownership. There is at most one additional pending SAM ACCEPT.
 #[derive(Clone, Copy)]
@@ -135,6 +141,7 @@ where
         flow: FlowLimits,
         setup: SetupLimits,
         provider: Arc<I>,
+        carriers: WorkerCarriers,
         admission: WorkerAdmission,
     ) -> Result<Self, PoolError> {
         let security = ServiceSecurityPolicy::noise(
@@ -147,18 +154,13 @@ where
                 .reserve(&security)
                 .map_err(|_| PoolError::Invalid)?,
         );
-        let key = provider
-            .derive_keypair(&crate::moot::relay::device_salt(
-                authority.pool,
-                authority.device,
-            ))
-            .map_err(|_| PoolError::Unauthorized)?;
-        if admission.outbound_key_salt.is_empty() {
+        let (key, target_key) = (
+            carriers.service.into_keypair(),
+            carriers.outbound.into_keypair(),
+        );
+        if key.public_key() == target_key.public_key() {
             return Err(PoolError::Invalid);
         }
-        let target_key = provider
-            .derive_keypair(&admission.outbound_key_salt)
-            .map_err(|_| PoolError::Unauthorized)?;
         if key.public_key().to_bytes() != authority.service_key
             || !session.is_alive()
             || authority

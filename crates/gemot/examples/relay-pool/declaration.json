@@ -1,0 +1,14 @@
+{
+  "routes": [{ "exact": "custody" }],
+  "custody": {
+    "operations": ["status", "watch_lock", "release", "attest", "sign", "device_carrier_key"],
+    "secrets": [
+      { "source": "persona", "name": { "exact": "gemot-relay-pool/group-state/v1" } }
+    ],
+    "acts": [
+      { "source": "persona", "name": { "prefix": "gemot/relay/control-binding/v2/" } },
+      { "source": "persona", "name": { "exact": "mere/network-policy/session-signer/v1" } }
+    ],
+    "device_labels": [{ "prefix": "gemot-relay-" }]
+  }
+}

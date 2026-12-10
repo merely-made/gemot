@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::super::host::{I2pWorker, WorkerAccess, WorkerAdmission, WorkerAuthority, WorkerLimits};
-use super::native::{admission, budget, credentials_for, local_policy_for};
+use super::native::{admission, budget, credentials_for, local_policy_for, target_admission};
 use super::*;
 use murm_relay::i2p::{
     I2P_RECIPIENT_PROTOCOL, I2P_RELAY_PROTOCOL, I2pRelayChannel, I2pRelayStream, I2pRoute,
@@ -79,6 +79,7 @@ fn worker(
             },
             setup(seconds),
             owner.clone(),
+            carriers(seed),
             WorkerAdmission {
                 policy: Arc::new(local_policy_for(PROFILE, false)),
                 ledger: Arc::new(notochord::RevocationLedger::default()),
@@ -86,7 +87,6 @@ fn worker(
                 profile: credentials.profile,
                 action: credentials.action,
                 class: credentials.class,
-                outbound_key_salt: b"mere/network-policy/session-signer/v1".to_vec(),
             },
         )
         .unwrap();
@@ -119,9 +119,7 @@ fn worker_authority(
     started: Instant,
 ) -> WorkerAuthority<MemoryBackend> {
     let seed = if device == DEVICE_A { 2 } else { 3 };
-    let key = identity(seed)
-        .derive_keypair(&device_salt(POOL, device))
-        .unwrap();
+    let key = carrier(seed, PoolCarrier::Service);
     WorkerAuthority::new(
         pool.clone(),
         device,
@@ -139,9 +137,7 @@ fn worker_authority(
 async fn refresh_worker(authority: &WorkerAuthority<MemoryBackend>, device: [u8; 32]) {
     let seed = if device == DEVICE_A { 2 } else { 3 };
     let probe = authority.probe(Duration::from_secs(120)).await.unwrap();
-    let key = identity(seed)
-        .derive_keypair(&device_salt(POOL, device))
-        .unwrap();
+    let key = carrier(seed, PoolCarrier::Service);
     authority
         .confirm(&probe, key.sign(&probe.signing_bytes()).to_bytes())
         .await
@@ -168,7 +164,7 @@ fn recipient(session: I2pSession, seconds: u64) -> Host {
                     tasks.spawn(async move {
                         let provider = identity(8);
                         let ledger = notochord::RevocationLedger::default();
-                        let Ok((outer,principal)) = channel.accept(stream,provider.master_keypair(),admission(&policy,&ledger)).await else { return };
+                        let Ok((outer,principal)) = channel.accept(stream,provider.master_keypair(),target_admission(&policy,&ledger)).await else { return };
                         if ![root(2),root(3)].contains(&principal.subject) { return; }
                         let security = ServiceSecurityPolicy::noise(Alpn::from_bytes(RECIPIENT_PROTOCOL.to_vec()),
                             Some(PeerID::from_bytes(&root(4)).unwrap()),setup(seconds));
@@ -249,10 +245,11 @@ async fn pool() -> PoolStore<MemoryBackend> {
         pool.author(
             &identity(seed),
             PoolEvent::Contribute(
-                PoolContribution::attest(
+                PoolContribution::bind(
                     &identity(seed),
                     POOL,
                     device,
+                    service_key(seed),
                     65_536,
                     65_536,
                     2,

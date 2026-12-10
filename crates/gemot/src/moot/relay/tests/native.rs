@@ -87,6 +87,18 @@ pub(super) fn admission<'a>(
         active_sessions: 0,
     }
 }
+/// A relay target admits a worker's outgoing leg by the hello's proof bound to
+/// the channel: that leg's key is a device carrier, not the subject's
+/// (dramatis persona document D108).
+pub(super) fn target_admission<'a>(
+    policy: &'a LocalNetworkPolicy,
+    ledger: &'a RevocationLedger,
+) -> Admission<'a> {
+    Admission {
+        identity: SecureIdentityPolicy::BoundChannelApplicationProof,
+        ..admission(policy, ledger)
+    }
+}
 async fn bind(seed: u8) -> Arc<IrohOverlay> {
     Arc::new(
         IrohOverlay::builder()
@@ -363,9 +375,7 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
         let mut offers = OfferBook::default();
         for (seed, device) in [(2, DEVICE_A), (3, DEVICE_B)] {
             let probe = offers.probe(&view, device, 20_000, 10).unwrap();
-            let service_key = identity(seed)
-                .derive_keypair(&device_salt(POOL, device))
-                .unwrap();
+            let service_key = carrier(seed, PoolCarrier::Service);
             offers
                 .confirm(
                     &view,
