@@ -277,8 +277,7 @@ impl MootGroup {
     /// A retained operation can be pending, rejected or suppressed after
     /// concurrent manager removal. The caller still checks purpose and digest.
     pub fn accepts_evidence(&self, hash: &[u8; 32]) -> bool {
-        let id = MootGroupOperationId(*hash);
-        self.commitments.contains(&id) && !self.state.inner.ignore.contains(&id)
+        self.commitments.contains(&MootGroupOperationId(*hash)) && self.accepts_change(hash)
     }
 
     pub fn members(&self) -> Vec<([u8; 32], Access<()>)> {

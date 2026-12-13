@@ -99,3 +99,7 @@ previously unacknowledged edits made on a pre-revocation branch.
 - 2026-12-13: Added historical membership and inclusive ancestry queries in
   `group/history.rs`, plus the reviewed group and aggregate approval paths
   in `group/store.rs` and `service/records.rs`. Isocosm owns the list checks.
+- 2026-12-13: `accepts_change` distinguishes a plain effective revocation
+  from an ignored operation. It ends the earlier writing grant even when the
+  record has no commitment. Only `accepts_evidence` can attest a retained
+  draft list. Regranting access does not supply missing evidence.

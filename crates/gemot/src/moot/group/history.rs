@@ -13,6 +13,14 @@ use super::{MootGroup, MootGroupCrdt, MootGroupOperationId, MootMember};
 use std::collections::BTreeSet;
 
 impl MootGroup {
+    /// A signed change admitted by this fold and not suppressed by a
+    /// concurrent manager removal. This includes records with no application
+    /// commitment: a plain loss of write access still ends a grant.
+    pub fn accepts_change(&self, hash: &[u8; 32]) -> bool {
+        let id = MootGroupOperationId(*hash);
+        self.state.inner.operations.contains_key(&id) && !self.state.inner.ignore.contains(&id)
+    }
+
     /// Resolve roles at an exact, nonempty frontier of this group's accepted
     /// history. Missing, duplicate or causally redundant heads are invalid.
     pub fn members_at_heads(&self, heads: &[[u8; 32]]) -> Option<Vec<MootMember>> {
@@ -32,7 +40,7 @@ impl MootGroup {
 
     /// Whether the given change is a head or an ancestor of this frontier.
     /// This tests causality, not whether the change's effects survived
-    /// concurrent changes. Check `accepts_evidence` separately for that.
+    /// concurrent changes. Check `accepts_change` separately for that.
     pub fn includes_at_heads(&self, heads: &[[u8; 32]], hash: &[u8; 32]) -> bool {
         self.history_at(heads)
             .is_some_and(|history| history.contains(&MootGroupOperationId(*hash)))
@@ -109,6 +117,9 @@ mod tests {
             .unwrap();
         let after = *granted.hash.as_bytes();
         let group = store.group().await.unwrap();
+        assert!(group.accepts_change(&cut));
+        assert!(!group.accepts_evidence(&cut));
+        assert!(!group.accepts_change(&[0; 32]));
         assert_eq!(
             group.members_at_heads(&[prior]).unwrap(),
             group.member_snapshots()

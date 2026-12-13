@@ -449,6 +449,13 @@ async fn peer_checks_the_old_role_at_signed_heads_after_dependencies_arrive() {
             .group()
             .await
             .unwrap()
+            .accepts_change(rejected.hash.as_bytes())
+    );
+    assert!(
+        !peer
+            .group()
+            .await
+            .unwrap()
             .accepts_evidence(rejected.hash.as_bytes())
     );
     assert_eq!(peer.snapshot().await.unwrap().pending_operations, 1);
@@ -464,6 +471,13 @@ async fn peer_checks_the_old_role_at_signed_heads_after_dependencies_arrive() {
     .unwrap();
     let snapshot = peer.snapshot().await.unwrap();
     assert_eq!(snapshot.rejected_operations, 1);
+    assert!(
+        !peer
+            .group()
+            .await
+            .unwrap()
+            .accepts_change(rejected.hash.as_bytes())
+    );
     assert!(
         !peer
             .group()
@@ -533,6 +547,7 @@ async fn concurrent_manager_removal_suppresses_a_previously_accepted_commitment(
     second.accept(&cut).await.unwrap();
     for peer in [first, second] {
         let group = peer.group().await.unwrap();
+        assert!(!group.accepts_change(cut.hash.as_bytes()));
         assert!(!group.accepts_evidence(cut.hash.as_bytes()));
         assert!(group.member_snapshots().contains(&MootMember {
             member: MEMBER,
