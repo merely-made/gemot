@@ -19,8 +19,8 @@ use stickleback::{
 };
 
 use super::wire::{
-    MembershipCommitment, MootGroupExt, MootGroupWireError, from_operation,
-    membership_identity_salt, sign_record, to_group_operation,
+    MembershipCommitment, MembershipCommitmentRequest, MootGroupExt, MootGroupWireError,
+    from_operation, membership_identity_salt, sign_record, to_group_operation,
 };
 use super::{
     MootGroup, MootGroupError, MootGroupOperation, MootGroupSnapshot, MootMembershipAction,
@@ -53,6 +53,11 @@ pub enum MootGroupStoreError {
     /// The membership writer's key did not sign.
     #[error(transparent)]
     Signing(#[from] SigningRefusal),
+    /// The request addresses another group, manager or membership revision.
+    #[error(
+        "membership evidence must be reviewed by the named manager at the exact group revision"
+    )]
+    InvalidRequest,
     /// Native-drop membership evidence is malformed.
     #[error("membership drop evidence: {0}")]
     Drop(String),
@@ -207,6 +212,11 @@ impl<B: Backend + Clone> MootGroupStore<B> {
     }
 
     /// Bind application evidence to a removal or write-losing demotion.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid evidence, unauthorized actions, signing failures and
+    /// errors reading or persisting the membership log.
     pub async fn author_seed_with_commitment(
         &self,
         signing_seed: [u8; 32],
@@ -226,7 +236,7 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         let key = SigningKey::from_bytes(&signing_seed);
         let writer = *key.verifying_key().as_bytes();
         let sign = move |bytes: &[u8]| Ok(key.sign(bytes).to_bytes());
-        self.author_record(writer, sign, None, action, commitment)
+        self.author_record(writer, sign, None, action, commitment, None)
             .await
     }
 
@@ -236,18 +246,59 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         identity: &P,
         action: MootMembershipAction,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
-        self.author_for_identity_inner(identity, action, None).await
+        self.author_for_identity_inner(identity, action, None, None)
+            .await
     }
 
     /// Bind application evidence to a removal or write-losing demotion.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid evidence, unauthorized actions, signing failures and
+    /// errors reading or persisting the membership log.
     pub async fn author_for_identity_with_commitment<P: IdentityProvider + ?Sized>(
         &self,
         identity: &P,
         action: MootMembershipAction,
         commitment: MembershipCommitment,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
-        self.author_for_identity_inner(identity, action, Some(commitment))
+        self.author_for_identity_inner(identity, action, Some(commitment), None)
             .await
+    }
+
+    /// Approve an application request after the manager has reviewed the
+    /// action, purpose and digest. Do not call merely because a file arrived.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a different manager, group, pending or stale frontier, or
+    /// invalid action. Also returns signing and storage errors.
+    pub async fn approve_commitment<P: IdentityProvider + ?Sized>(
+        &self,
+        identity: &P,
+        request: &MembershipCommitmentRequest,
+    ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
+        if request.moot_id != self.moot_id
+            || request.manager != identity.master_public_key().to_bytes()
+        {
+            return Err(MootGroupStoreError::InvalidRequest);
+        }
+        let state = self.materialize().await?;
+        if state.pending != 0
+            || state.group.auth_heads() != request.auth_heads
+            || !state.group.members().iter().any(|(id, role)| {
+                *id == request.manager && role.level == super::AccessLevel::Manage
+            })
+        {
+            return Err(MootGroupStoreError::InvalidRequest);
+        }
+        self.author_for_identity_inner(
+            identity,
+            request.action.clone(),
+            Some(request.commitment.clone()),
+            Some(state.group),
+        )
+        .await
     }
 
     async fn author_for_identity_inner<P: IdentityProvider + ?Sized>(
@@ -255,6 +306,7 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         identity: &P,
         action: MootMembershipAction,
         commitment: Option<MembershipCommitment>,
+        reviewed: Option<MootGroup>,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
         let salt = membership_identity_salt(self.moot_id);
         let attestation = identity.attest_derived_key(&salt)?;
@@ -266,8 +318,15 @@ impl<B: Backend + Clone> MootGroupStore<B> {
                 .map(|(_, signature)| signature)
                 .map_err(|error| error.to_string())
         };
-        self.author_record(writer, sign, Some(attestation), action, commitment)
-            .await
+        self.author_record(
+            writer,
+            sign,
+            Some(attestation),
+            action,
+            commitment,
+            reviewed,
+        )
+        .await
     }
 
     async fn author_record(
@@ -277,8 +336,13 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         author_attestation: Option<insigne::DerivedKeyAttestation>,
         action: MootMembershipAction,
         commitment: Option<MembershipCommitment>,
+        reviewed: Option<MootGroup>,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
-        let group = self.group().await?;
+        // Never silently rebase a reviewed change after fetching the key.
+        let group = match reviewed {
+            Some(group) => group,
+            None => self.group().await?,
+        };
         let extensions = MootGroupExt {
             moot_id: self.moot_id,
             commitment,
@@ -472,5 +536,7 @@ struct MaterializedGroup {
     rejected: usize,
 }
 
+#[cfg(test)]
+mod approval_tests;
 #[cfg(test)]
 mod tests;

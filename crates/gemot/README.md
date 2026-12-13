@@ -11,6 +11,16 @@ Tier vocabulary used throughout: **orrery** (t1, a user's own root graph view),
 cluster of mootholds; not implemented). The crate was named `moothold` before
 2026-07; the tier kept the name, the crate did not.
 
+## Reviewing a write-loss request
+
+An application may ask a Gemot manager to bind a digest to a removal or
+write-losing demotion. Compare the group, member, action, purpose and digest
+with the initiating application before calling
+`Moot::approve_membership_commitment`. Deliver the resulting operation by
+the usual membership lane. If the group revision changed, ask the application
+for a fresh request. The [handoff contract](../../design_docs/moothold_docs/implementation_strategy/2026-12-13_membership_commitment_plan.md#external-application-handoff)
+keeps private drafts out of the group log.
+
 ## Modules
 
 `gemot::moot` is the whole public surface, plus the crate-root consts `VERSION`

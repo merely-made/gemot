@@ -366,6 +366,26 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
+    /// Sign a reviewed external loss of authority with the Gemot manager's
+    /// group key. Return the membership receipt for normal outbound carriage.
+    ///
+    /// # Errors
+    ///
+    /// Propagates governance, membership validation, signing and storage errors.
+    pub async fn approve_membership_commitment<P: identity::IdentityProvider + ?Sized>(
+        &self,
+        identity: &P,
+        request: &crate::moot::group::wire::MembershipCommitmentRequest,
+    ) -> Result<MootCommandReceipt, MootError> {
+        self.governance.snapshot().await?;
+        let operation = self.membership.approve_commitment(identity, request).await?;
+        Ok(MootCommandReceipt {
+            operation: *operation.hash.as_bytes(),
+            lane: MootLane::Membership,
+            snapshot: self.snapshot().await?,
+        })
+    }
+
     /// Record one Standing fact through the same aggregate command surface.
     /// The receipt can be resolved with [`outbound`](Self::outbound) and
     /// published by the host on its Standing space sync handle.

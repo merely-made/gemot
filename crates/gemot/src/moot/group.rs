@@ -13,6 +13,7 @@
 //! belongs to the host which holds device key bundles and the identity
 //! registry.
 
+mod history;
 pub mod store;
 pub mod wire;
 

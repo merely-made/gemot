@@ -274,3 +274,70 @@ async fn tulpa_and_flora_commands_surface_distinct_lanes_and_snapshots() {
     ));
     assert_eq!(flora.snapshot.flora.rounds.len(), 1);
 }
+
+#[tokio::test]
+async fn reviewed_membership_request_returns_the_signed_change_on_the_normal_lane() {
+    use crate::moot::group::wire::{MembershipCommitment, MembershipCommitmentRequest};
+    let seed = [5; 32];
+    let identity = InMemoryProvider::from_seed(seed);
+    let manager = identity.master_public_key().to_bytes();
+    let source = Moot::in_memory(ID, manager, retention());
+    source
+        .found(
+            seed,
+            None,
+            None,
+            ConstitutionRules::founder_only(manager),
+            1,
+        )
+        .await
+        .unwrap();
+    let member = [7; 32];
+    let created = source
+        .update_membership_for_identity(
+            &identity,
+            MootMembershipAction::Create {
+                initial_members: vec![
+                    MootMember {
+                        member: manager,
+                        access: MootAccessLevel::Manage,
+                    },
+                    MootMember {
+                        member,
+                        access: MootAccessLevel::Write,
+                    },
+                ],
+            },
+        )
+        .await
+        .unwrap();
+    let request = MembershipCommitmentRequest {
+        moot_id: ID.0,
+        manager,
+        auth_heads: vec![created.operation],
+        action: MootMembershipAction::Demote {
+            member,
+            access: MootAccessLevel::Read,
+        },
+        commitment: MembershipCommitment {
+            purpose: "test.scope.v1".into(),
+            digest: [11; 32],
+        },
+    };
+    let receipt = source
+        .approve_membership_commitment(&identity, &request)
+        .await
+        .unwrap();
+    let MootOutboundOperation::Membership(change) = source.outbound(&receipt).await.unwrap() else {
+        panic!("expected a signed membership change");
+    };
+    assert_eq!(
+        change.header.extensions.commitment,
+        Some(request.commitment)
+    );
+    assert_eq!(change.hash.as_bytes(), &receipt.operation);
+    assert!(receipt.snapshot.membership.members.contains(&MootMember {
+        member,
+        access: MootAccessLevel::Read
+    }));
+}

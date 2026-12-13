@@ -48,22 +48,40 @@ pub struct MembershipCommitment {
     pub digest: [u8; 32],
 }
 
+/// Unsigned handoff from an application to a Gemot manager. Contains only
+/// a digest of the application data. This is not a grant or a membership op.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MembershipCommitmentRequest {
+    /// Group being managed.
+    pub moot_id: [u8; 32],
+    /// Expected approving Personae root.
+    pub manager: [u8; 32],
+    /// Exact observed membership revision, in snapshot order.
+    pub auth_heads: Vec<[u8; 32]>,
+    /// Removal or demotion which takes away Write.
+    pub action: MootMembershipAction,
+    /// Evidence the manager agrees to include in the membership signature.
+    pub commitment: MembershipCommitment,
+}
+
 impl MootGroupExt {
     pub(super) fn validate(&self, action: &MootMembershipAction) -> Result<(), MootGroupWireError> {
         use super::MootAccessLevel::{Pull, Read};
-        if let Some(commitment) = &self.commitment {
-            if commitment.purpose.trim().is_empty()
-                || !matches!(
-                    action,
-                    MootMembershipAction::Remove { .. }
-                        | MootMembershipAction::Demote {
-                            access: Read | Pull,
-                            ..
-                        }
-                )
-            {
-                return Err(MootGroupWireError::InvalidCommitment);
-            }
+        let Some(commitment) = &self.commitment else {
+            return Ok(());
+        };
+        if commitment.purpose.trim().is_empty()
+            || !matches!(
+                action,
+                MootMembershipAction::Remove { .. }
+                    | MootMembershipAction::Demote {
+                        access: Read | Pull,
+                        ..
+                    }
+            )
+        {
+            return Err(MootGroupWireError::InvalidCommitment);
         }
         Ok(())
     }
