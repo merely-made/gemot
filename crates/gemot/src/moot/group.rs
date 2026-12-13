@@ -248,6 +248,8 @@ pub struct MootGroup {
     /// Accepted operations let us restore state after p2panda-auth consumes an
     /// invalid candidate while attempting validation.
     operations: Vec<MootGroupOperation>,
+    /// Materialized from signed wire records, never inferred from an action.
+    commitments: BTreeSet<MootGroupOperationId>,
     epoch: u64,
 }
 
@@ -257,6 +259,7 @@ impl MootGroup {
             group: MootGroupHandle(group),
             state: MootGroupCrdt::init(),
             operations: Vec::new(),
+            commitments: BTreeSet::new(),
             epoch: 0,
         }
     }
@@ -267,6 +270,14 @@ impl MootGroup {
 
     pub fn epoch(&self) -> u64 {
         self.epoch
+    }
+
+    /// Does this signed change carry evidence accepted by the current fold?
+    /// A retained operation can be pending, rejected or suppressed after
+    /// concurrent manager removal. The caller still checks purpose and digest.
+    pub fn accepts_evidence(&self, hash: &[u8; 32]) -> bool {
+        let id = MootGroupOperationId(*hash);
+        self.commitments.contains(&id) && !self.state.inner.ignore.contains(&id)
     }
 
     pub fn members(&self) -> Vec<([u8; 32], Access<()>)> {
@@ -316,11 +327,11 @@ impl MootGroup {
             Ok(next) => {
                 self.state = next;
                 self.operations.push(operation.clone());
-            },
+            }
             Err(_) => {
                 self.state = self.rebuild_state();
                 return Err(MootGroupError::Auth);
-            },
+            }
         }
         let members = self.member_set();
         let membership_changed = before != members;

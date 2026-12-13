@@ -32,6 +32,41 @@ use super::{
 pub struct MootGroupExt {
     /// Moot whose membership graph carries the operation.
     pub moot_id: [u8; 32],
+    /// Optional application evidence bound by the very same membership signature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commitment: Option<MembershipCommitment>,
+}
+
+/// Domain-tagged digest of application evidence. The consuming application
+/// defines the canonical preimage and checks both fields before using it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MembershipCommitment {
+    /// Protocol and version identifying the evidence.
+    pub purpose: String,
+    /// Digest of that protocol's evidence, not an independent grant.
+    pub digest: [u8; 32],
+}
+
+impl MootGroupExt {
+    pub(super) fn validate(&self, action: &MootMembershipAction) -> Result<(), MootGroupWireError> {
+        use super::MootAccessLevel::{Pull, Read};
+        if let Some(commitment) = &self.commitment {
+            if commitment.purpose.trim().is_empty()
+                || !matches!(
+                    action,
+                    MootMembershipAction::Remove { .. }
+                        | MootMembershipAction::Demote {
+                            access: Read | Pull,
+                            ..
+                        }
+                )
+            {
+                return Err(MootGroupWireError::InvalidCommitment);
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Malformed or falsely attributed membership operation.
@@ -40,6 +75,9 @@ pub enum MootGroupWireError {
     /// Membership operations always carry a body.
     #[error("membership operation has no body")]
     MissingBody,
+    /// Commitment lacks a purpose or accompanies an ineligible action.
+    #[error("membership commitment requires a purpose and removal or loss of write")]
+    InvalidCommitment,
     /// Body is not a Gemot membership record.
     #[error("membership operation body is malformed")]
     Malformed,
@@ -71,9 +109,16 @@ pub fn to_operation_seed(
     backlink: Option<[u8; 32]>,
 ) -> Operation<MootGroupExt> {
     let signing_key = SigningKey::from_bytes(&signing_seed);
-    membership_operation(moot_id, record, seq_num, backlink, |builder, extensions| {
-        Ok(builder.build(&signing_key, extensions))
-    })
+    membership_operation(
+        MootGroupExt {
+            moot_id,
+            commitment: None,
+        },
+        record,
+        seq_num,
+        backlink,
+        |builder, extensions| Ok(builder.build(&signing_key, extensions)),
+    )
     .expect("an in-process key signs")
 }
 
@@ -87,13 +132,38 @@ pub fn to_operation_signed(
     seq_num: u32,
     backlink: Option<[u8; 32]>,
 ) -> Result<Operation<MootGroupExt>, SigningRefusal> {
-    membership_operation(moot_id, record, seq_num, backlink, |builder, extensions| {
-        sign_elsewhere(builder, extensions, writer, sign)
-    })
+    sign_record(
+        writer,
+        sign,
+        MootGroupExt {
+            moot_id,
+            commitment: None,
+        },
+        record,
+        seq_num,
+        backlink,
+    )
+}
+
+pub(super) fn sign_record(
+    writer: [u8; 32],
+    sign: impl Fn(&[u8]) -> Result<[u8; 64], String>,
+    extensions: MootGroupExt,
+    record: &MootMembershipRecord,
+    seq_num: u32,
+    backlink: Option<[u8; 32]>,
+) -> Result<Operation<MootGroupExt>, SigningRefusal> {
+    membership_operation(
+        extensions,
+        record,
+        seq_num,
+        backlink,
+        |builder, extensions| sign_elsewhere(builder, extensions, writer, sign),
+    )
 }
 
 fn membership_operation(
-    moot_id: [u8; 32],
+    extensions: MootGroupExt,
     record: &MootMembershipRecord,
     seq_num: u32,
     backlink: Option<[u8; 32]>,
@@ -113,7 +183,7 @@ fn membership_operation(
             .body(&bytes)
             .seq_num(seq_num)
             .backlink(backlink.map(Hash::from)),
-        MootGroupExt { moot_id },
+        extensions,
     )?;
     let hash = header.hash();
     Ok(Operation {
@@ -131,7 +201,10 @@ pub fn from_operation(
         .body
         .as_ref()
         .ok_or(MootGroupWireError::MissingBody)?;
-    decode_cbor_strict(body.to_bytes().as_slice()).map_err(|_| MootGroupWireError::Malformed)
+    let record: MootMembershipRecord = decode_cbor_strict(body.to_bytes().as_slice())
+        .map_err(|_| MootGroupWireError::Malformed)?;
+    operation.header.extensions.validate(&record.action)?;
+    Ok(record)
 }
 
 /// Translate a structurally verified wire operation into the p2panda-auth

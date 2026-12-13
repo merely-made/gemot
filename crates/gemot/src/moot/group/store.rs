@@ -19,8 +19,8 @@ use stickleback::{
 };
 
 use super::wire::{
-    MootGroupExt, MootGroupWireError, from_operation, membership_identity_salt, to_group_operation,
-    to_operation_signed,
+    MembershipCommitment, MootGroupExt, MootGroupWireError, from_operation,
+    membership_identity_salt, sign_record, to_group_operation,
 };
 use super::{
     MootGroup, MootGroupError, MootGroupOperation, MootGroupSnapshot, MootMembershipAction,
@@ -67,6 +67,16 @@ impl OperationPolicy<MootGroupExt> for MembershipPolicy {
     type LogId = u64;
 
     fn admit(&self, operation: &Operation<MootGroupExt>) -> Result<Admission<Self::LogId>, Reject> {
+        // Header::encode uses the original CBOR, not the caller's mutable
+        // typed fields. Never authorize evidence absent from those signed bytes.
+        let signed = p2panda_core::Header::<MootGroupExt>::decode(&operation.header.encode())
+            .map_err(|error| Reject::new("membership-header", error.to_string()))?;
+        if signed.extensions != operation.header.extensions || signed.hash() != operation.hash {
+            return Err(Reject::new(
+                "membership-header",
+                "signed membership header mismatch",
+            ));
+        }
         if operation.header.extensions.moot_id != self.moot_id {
             return Err(Reject::new(
                 "wrong-moot",
@@ -193,10 +203,31 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         signing_seed: [u8; 32],
         action: MootMembershipAction,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
+        self.author_seed_inner(signing_seed, action, None).await
+    }
+
+    /// Bind application evidence to a removal or write-losing demotion.
+    pub async fn author_seed_with_commitment(
+        &self,
+        signing_seed: [u8; 32],
+        action: MootMembershipAction,
+        commitment: MembershipCommitment,
+    ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
+        self.author_seed_inner(signing_seed, action, Some(commitment))
+            .await
+    }
+
+    async fn author_seed_inner(
+        &self,
+        signing_seed: [u8; 32],
+        action: MootMembershipAction,
+        commitment: Option<MembershipCommitment>,
+    ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
         let key = SigningKey::from_bytes(&signing_seed);
         let writer = *key.verifying_key().as_bytes();
         let sign = move |bytes: &[u8]| Ok(key.sign(bytes).to_bytes());
-        self.author_record(writer, sign, None, action).await
+        self.author_record(writer, sign, None, action, commitment)
+            .await
     }
 
     /// Author under a Moot-scoped key certified by the stable Personae root.
@@ -204,6 +235,26 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         &self,
         identity: &P,
         action: MootMembershipAction,
+    ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
+        self.author_for_identity_inner(identity, action, None).await
+    }
+
+    /// Bind application evidence to a removal or write-losing demotion.
+    pub async fn author_for_identity_with_commitment<P: IdentityProvider + ?Sized>(
+        &self,
+        identity: &P,
+        action: MootMembershipAction,
+        commitment: MembershipCommitment,
+    ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
+        self.author_for_identity_inner(identity, action, Some(commitment))
+            .await
+    }
+
+    async fn author_for_identity_inner<P: IdentityProvider + ?Sized>(
+        &self,
+        identity: &P,
+        action: MootMembershipAction,
+        commitment: Option<MembershipCommitment>,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
         let salt = membership_identity_salt(self.moot_id);
         let attestation = identity.attest_derived_key(&salt)?;
@@ -215,7 +266,7 @@ impl<B: Backend + Clone> MootGroupStore<B> {
                 .map(|(_, signature)| signature)
                 .map_err(|error| error.to_string())
         };
-        self.author_record(writer, sign, Some(attestation), action)
+        self.author_record(writer, sign, Some(attestation), action, commitment)
             .await
     }
 
@@ -225,8 +276,23 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         sign: impl Fn(&[u8]) -> Result<[u8; 64], String>,
         author_attestation: Option<insigne::DerivedKeyAttestation>,
         action: MootMembershipAction,
+        commitment: Option<MembershipCommitment>,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
         let group = self.group().await?;
+        let extensions = MootGroupExt {
+            moot_id: self.moot_id,
+            commitment,
+        };
+        extensions.validate(&action)?;
+        if extensions.commitment.is_some()
+            && let MootMembershipAction::Demote { member, .. } = &action
+            && !group
+                .members()
+                .iter()
+                .any(|(id, access)| id == member && access.level >= super::AccessLevel::Write)
+        {
+            return Err(MootGroupWireError::InvalidCommitment.into());
+        }
         let dependencies = group.auth_heads();
         let record = MootMembershipRecord {
             action,
@@ -240,8 +306,7 @@ impl<B: Backend + Clone> MootGroupStore<B> {
             Some(previous) => (previous.header.seq_num + 1, Some(*previous.hash.as_bytes())),
             None => (0, None),
         };
-        let operation =
-            to_operation_signed(writer, sign, self.moot_id, &record, seq_num, backlink)?;
+        let operation = sign_record(writer, sign, extensions, &record, seq_num, backlink)?;
         let translated = to_group_operation(&operation)?;
         let mut preflight = group;
         preflight.apply_verified(&translated)?;
@@ -278,11 +343,14 @@ impl<B: Backend + Clone> MootGroupStore<B> {
     async fn materialize(&self) -> Result<MaterializedGroup, MootGroupStoreError> {
         let operations = self.operations().await?;
         let retained = operations.len();
-        let mut pending: Vec<MootGroupOperation> = operations
+        let mut pending: Vec<_> = operations
             .iter()
-            .map(to_group_operation)
+            .map(|op| {
+                to_group_operation(op)
+                    .map(|change| (change, op.header.extensions.commitment.is_some()))
+            })
             .collect::<Result<_, _>>()?;
-        pending.sort_by_key(|operation| operation.id);
+        pending.sort_by_key(|(operation, _)| operation.id);
 
         let mut group = MootGroup::new(self.moot_id);
         let mut accepted = BTreeSet::new();
@@ -290,19 +358,24 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         loop {
             let before = pending.len();
             let mut next = Vec::new();
-            for operation in pending {
+            for (operation, committed) in pending {
                 if operation
                     .dependencies
                     .iter()
                     .all(|dependency| accepted.contains(dependency))
                 {
-                    if group.apply_verified(&operation).is_ok() {
+                    if (!committed || eligible_at_frontier(&group, &operation))
+                        && group.apply_verified(&operation).is_ok()
+                    {
+                        if committed {
+                            group.commitments.insert(operation.id);
+                        }
                         accepted.insert(operation.id);
                     } else {
                         rejected += 1;
                     }
                 } else {
-                    next.push(operation);
+                    next.push((operation, committed));
                 }
             }
             if next.is_empty() || next.len() == before {
@@ -369,6 +442,29 @@ impl<B: Backend + Clone> MootGroupStore<B> {
     }
 }
 
+// Test the author's causal frontier, not the receive order of concurrent
+// membership operations. The wire grammar already checked the destination.
+fn eligible_at_frontier(group: &MootGroup, operation: &MootGroupOperation) -> bool {
+    use p2panda_auth::group::{GroupAction, GroupMember};
+    let GroupAction::Demote {
+        member: GroupMember::Individual(member),
+        ..
+    } = &operation.action
+    else {
+        return matches!(operation.action, GroupAction::Remove { .. });
+    };
+    super::MootGroupCrdt::members_at(
+        &group.state,
+        operation.dependencies.iter().copied().collect(),
+        group.group,
+    )
+    .is_ok_and(|members| {
+        members
+            .iter()
+            .any(|(id, access)| id == member && access.level >= super::AccessLevel::Write)
+    })
+}
+
 struct MaterializedGroup {
     group: MootGroup,
     retained: usize,
@@ -377,158 +473,4 @@ struct MaterializedGroup {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::wire::to_operation_seed;
-    use super::*;
-    use crate::moot::{MootAccessLevel, MootMember};
-    use identity::{IdentityProvider, InMemoryProvider};
-
-    const MOOT: [u8; 32] = [0x6d; 32];
-
-    #[tokio::test]
-    async fn personae_writer_materializes_as_its_stable_root() {
-        let identity = InMemoryProvider::from_seed([1; 32]);
-        let root = identity.master_public_key().to_bytes();
-        let store = MootGroupStore::in_memory(MOOT);
-        store
-            .author_for_identity(
-                &identity,
-                MootMembershipAction::Create {
-                    initial_members: vec![MootMember {
-                        member: root,
-                        access: MootAccessLevel::Manage,
-                    }],
-                },
-            )
-            .await
-            .unwrap();
-
-        let snapshot = store.snapshot().await.unwrap();
-        assert_eq!(snapshot.members[0].member, root);
-        assert_eq!(snapshot.retained_operations, 1);
-        assert_eq!(snapshot.pending_operations, 0);
-        assert_eq!(snapshot.rejected_operations, 0);
-    }
-
-    #[tokio::test]
-    async fn attestation_for_another_moot_is_rejected_before_storage() {
-        let identity = InMemoryProvider::from_seed([6; 32]);
-        let foreign_salt = membership_identity_salt([7; 32]);
-        let keypair = identity.derive_keypair(&foreign_salt).unwrap();
-        let record = MootMembershipRecord {
-            action: MootMembershipAction::Create {
-                initial_members: vec![MootMember {
-                    member: identity.master_public_key().to_bytes(),
-                    access: MootAccessLevel::Manage,
-                }],
-            },
-            dependencies: Vec::new(),
-            author_attestation: Some(identity.attest_derived_key(&foreign_salt).unwrap()),
-        };
-        let operation = to_operation_seed(keypair.to_seed(), MOOT, &record, 0, None);
-        let store = MootGroupStore::in_memory(MOOT);
-
-        assert!(matches!(
-            store.accept(&operation).await,
-            Err(MootGroupStoreError::Process(_))
-        ));
-        assert_eq!(store.snapshot().await.unwrap().retained_operations, 0);
-    }
-
-    #[tokio::test]
-    async fn durable_store_rebuilds_membership_from_signed_operations() {
-        let identity = InMemoryProvider::from_seed([2; 32]);
-        let root = identity.master_public_key().to_bytes();
-        let member = [3; 32];
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("membership.redb");
-        {
-            let store = MootGroupFileStore::open(&path, MOOT).unwrap();
-            store
-                .author_for_identity(
-                    &identity,
-                    MootMembershipAction::Create {
-                        initial_members: vec![MootMember {
-                            member: root,
-                            access: MootAccessLevel::Manage,
-                        }],
-                    },
-                )
-                .await
-                .unwrap();
-            store
-                .author_for_identity(
-                    &identity,
-                    MootMembershipAction::Add {
-                        member,
-                        access: MootAccessLevel::Write,
-                    },
-                )
-                .await
-                .unwrap();
-        }
-
-        let reopened = MootGroupFileStore::open(&path, MOOT).unwrap();
-        let snapshot = reopened.snapshot().await.unwrap();
-        assert_eq!(snapshot.members.len(), 2);
-        assert!(snapshot.members.iter().any(|entry| entry.member == member));
-        assert_eq!(snapshot.retained_operations, 2);
-    }
-
-    #[tokio::test]
-    async fn cross_author_dependency_stays_pending_then_materializes() {
-        let founder_seed = [3; 32];
-        let manager_seed = [4; 32];
-        let founder = *SigningKey::from_bytes(&founder_seed)
-            .verifying_key()
-            .as_bytes();
-        let manager = *SigningKey::from_bytes(&manager_seed)
-            .verifying_key()
-            .as_bytes();
-        let newcomer = [5; 32];
-        let create_record = MootMembershipRecord {
-            action: MootMembershipAction::Create {
-                initial_members: vec![
-                    MootMember {
-                        member: founder,
-                        access: MootAccessLevel::Manage,
-                    },
-                    MootMember {
-                        member: manager,
-                        access: MootAccessLevel::Manage,
-                    },
-                ],
-            },
-            dependencies: Vec::new(),
-            author_attestation: None,
-        };
-        let create = to_operation_seed(founder_seed, MOOT, &create_record, 0, None);
-        let add_record = MootMembershipRecord {
-            action: MootMembershipAction::Add {
-                member: newcomer,
-                access: MootAccessLevel::Read,
-            },
-            dependencies: vec![*create.hash.as_bytes()],
-            author_attestation: None,
-        };
-        let add = to_operation_seed(manager_seed, MOOT, &add_record, 0, None);
-        let store = MootGroupStore::in_memory(MOOT);
-
-        store.accept(&add).await.unwrap();
-        let pending = store.snapshot().await.unwrap();
-        assert_eq!(pending.retained_operations, 1);
-        assert_eq!(pending.pending_operations, 1);
-        assert!(pending.members.is_empty());
-
-        store.accept(&create).await.unwrap();
-        let complete = store.snapshot().await.unwrap();
-        assert_eq!(complete.pending_operations, 0);
-        assert_eq!(complete.members.len(), 3);
-        assert!(
-            complete
-                .members
-                .iter()
-                .any(|entry| entry.member == newcomer)
-        );
-    }
-}
+mod tests;
