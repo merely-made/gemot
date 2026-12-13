@@ -76,11 +76,26 @@ impl<B: Backend + Clone> Moot<B> {
         grant: crate::moot::constitution::CapabilityGrant,
         at_ms: u64,
     ) -> Result<MootSnapshot, MootError> {
-        self.governance
-            .issue_grant_as(actor, expected, grant, at_ms)
+        self.issue_grant_with_receipt(actor, expected, grant, at_ms)
+            .await?;
+        self.snapshot().await
+    }
+
+    /// Return the exact signed operation to publish on the constitution lane.
+    /// The receipt can be a pending vote, not accepted capability authority.
+    pub async fn issue_grant_with_receipt(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        expected: &Digest,
+        grant: crate::moot::constitution::CapabilityGrant,
+        at_ms: u64,
+    ) -> Result<stickleback::Operation<crate::moot::constitution::ConstitutionExt>, MootError> {
+        let operation = self
+            .governance
+            .author_grant(actor, expected, grant, at_ms)
             .await?;
         self.refresh_retention_authority().await?;
-        self.snapshot().await
+        Ok(operation)
     }
 
     /// Withdraw one subject's grants on an exact path without changing other
@@ -93,11 +108,27 @@ impl<B: Backend + Clone> Moot<B> {
         path: &str,
         at_ms: u64,
     ) -> Result<MootSnapshot, MootError> {
-        self.governance
-            .withdraw_grants_as(actor, expected, subject, path, at_ms)
+        self.withdraw_grants_with_receipt(actor, expected, subject, path, at_ms)
+            .await?;
+        self.snapshot().await
+    }
+
+    /// Return the signed withdrawal operation for replication independently
+    /// of whether the current constitution has already accepted it.
+    pub async fn withdraw_grants_with_receipt(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        expected: &Digest,
+        subject: [u8; 32],
+        path: &str,
+        at_ms: u64,
+    ) -> Result<stickleback::Operation<crate::moot::constitution::ConstitutionExt>, MootError> {
+        let operation = self
+            .governance
+            .author_withdrawal(actor, expected, subject, path, at_ms)
             .await?;
         self.refresh_retention_authority().await?;
-        self.snapshot().await
+        Ok(operation)
     }
 
     /// Amend the constitution and atomically switch future checkpoint

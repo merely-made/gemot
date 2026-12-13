@@ -344,7 +344,7 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         expected: &Digest,
         grant: CapabilityGrant,
         at_ms: u64,
-    ) -> Result<(), ConstitutionStoreError> {
+    ) -> Result<Operation<ConstitutionExt>, ConstitutionStoreError> {
         let state = self.reviewed_constitution(expected).await?;
         if grant.path_prefix.is_empty()
             || grant
@@ -365,8 +365,7 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         }
         let mut rules = state.rules.clone();
         rules.grant(grant);
-        self.amend_from(actor, &state, rules, at_ms).await?;
-        Ok(())
+        self.amend_from(actor, &state, rules, at_ms).await
     }
 
     /// Withdraw the direct grants for one exact subject and path, leaving
@@ -378,7 +377,7 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         subject: [u8; 32],
         path: &str,
         at_ms: u64,
-    ) -> Result<(), ConstitutionStoreError> {
+    ) -> Result<Operation<ConstitutionExt>, ConstitutionStoreError> {
         let state = self.reviewed_constitution(expected).await?;
         let mut rules = state.rules.clone();
         rules
@@ -387,8 +386,7 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         if rules.capability_grants.len() == state.rules.capability_grants.len() {
             return Err(ConstitutionStoreError::GrantAbsent);
         }
-        self.amend_from(actor, &state, rules, at_ms).await?;
-        Ok(())
+        self.amend_from(actor, &state, rules, at_ms).await
     }
 
     async fn reviewed_constitution(

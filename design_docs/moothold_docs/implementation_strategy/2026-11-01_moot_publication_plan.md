@@ -91,6 +91,9 @@ type, map it to the existing owner and record any extension needed there.
   under a quorum, the grant is ineffective until accepted. Withdrawal removes
   direct grants only for the reviewed person and exact path. Membership and
   broad path grants do not replace exact version admission at the host.
+  The aggregate command returns the exact signed amendment for the constitution
+  lane to replicate, even while a quorum vote is pending. The recipient still
+  folds accepted authority independently.
 
 ## Phases
 

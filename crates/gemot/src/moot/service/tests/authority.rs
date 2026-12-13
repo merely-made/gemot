@@ -7,6 +7,63 @@
 use super::*;
 
 #[tokio::test]
+async fn grant_receipts_replicate_votes_before_they_confer_or_withdraw_access() {
+    use crate::moot::constitution::AmendmentRule;
+
+    let founder = keypair(18);
+    let other = keypair(19);
+    let root = founder.public_key().to_bytes();
+    let mut rules = ConstitutionRules::founder_only(root);
+    rules.amendment = AmendmentRule::MemberQuorum {
+        electorate: [root, other.public_key().to_bytes()].into_iter().collect(),
+        threshold: 2,
+    };
+    let publisher = Moot::in_memory(ID, root, retention());
+    let recipient = Moot::in_memory(ID, root, retention());
+    for moot in [&publisher, &recipient] {
+        moot.found_as(&founder, None, None, rules.clone(), 1)
+            .await
+            .unwrap();
+    }
+    let grant = CapabilityGrant {
+        id: [0x78; 32],
+        subject: [0x90; 32],
+        path_prefix: "moot/example/kept/version/capture/read".into(),
+        not_before_ms: 2,
+        expires_at_ms: None,
+        delegation_depth: 0,
+    };
+    let revision = publisher.snapshot().await.unwrap().governance.revision;
+    for (voter, accepted) in [(&founder, false), (&other, true)] {
+        let signed = publisher
+            .issue_grant_with_receipt(voter, &revision, grant.clone(), 2)
+            .await
+            .unwrap();
+        assert!(recipient.governance().accept(&signed).await.unwrap());
+        let local = publisher.snapshot().await.unwrap().governance;
+        let remote = recipient.snapshot().await.unwrap().governance;
+        assert_eq!(local.revision, remote.revision);
+        assert_eq!(
+            remote.rules.capability_grants.contains_key(&grant.id),
+            accepted
+        );
+    }
+    let revision = publisher.snapshot().await.unwrap().governance.revision;
+    for (voter, retained) in [(&founder, true), (&other, false)] {
+        let signed = publisher
+            .withdraw_grants_with_receipt(voter, &revision, grant.subject, &grant.path_prefix, 3)
+            .await
+            .unwrap();
+        assert!(recipient.governance().accept(&signed).await.unwrap());
+        let remote = recipient.snapshot().await.unwrap().governance;
+        assert_eq!(
+            remote.rules.capability_grants.contains_key(&grant.id),
+            retained
+        );
+    }
+}
+
+#[tokio::test]
 async fn signed_admission_rule_uses_the_injected_membership_and_capability_inputs() {
     let founder = keypair(8);
     let founder_id = founder.public_key().to_bytes();

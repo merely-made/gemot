@@ -190,10 +190,21 @@ impl<B: Backend + Clone> MootGovernance<B> {
         grant: CapabilityGrant,
         at_ms: u64,
     ) -> Result<MootGovernanceSnapshot, MootGovernanceError> {
-        self.store
-            .issue_grant_as(actor, expected, grant, at_ms)
-            .await?;
+        self.author_grant(actor, expected, grant, at_ms).await?;
         self.snapshot().await
+    }
+
+    pub(crate) async fn author_grant(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        expected: &Digest,
+        grant: CapabilityGrant,
+        at_ms: u64,
+    ) -> Result<p2panda_core::Operation<super::ConstitutionExt>, MootGovernanceError> {
+        Ok(self
+            .store
+            .issue_grant_as(actor, expected, grant, at_ms)
+            .await?)
     }
 
     /// Withdraw one subject's direct grants on an exact path under the
@@ -206,10 +217,23 @@ impl<B: Backend + Clone> MootGovernance<B> {
         path: &str,
         at_ms: u64,
     ) -> Result<MootGovernanceSnapshot, MootGovernanceError> {
-        self.store
-            .withdraw_grants_as(actor, expected, subject, path, at_ms)
+        self.author_withdrawal(actor, expected, subject, path, at_ms)
             .await?;
         self.snapshot().await
+    }
+
+    pub(crate) async fn author_withdrawal(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        expected: &Digest,
+        subject: [u8; 32],
+        path: &str,
+        at_ms: u64,
+    ) -> Result<p2panda_core::Operation<super::ConstitutionExt>, MootGovernanceError> {
+        Ok(self
+            .store
+            .withdraw_grants_as(actor, expected, subject, path, at_ms)
+            .await?)
     }
 
     /// Replace the current clauses under the prior amendment rule.
