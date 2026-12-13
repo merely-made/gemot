@@ -67,6 +67,39 @@ impl<B: Backend + Clone> Moot<B> {
         self.snapshot().await
     }
 
+    /// Issue one grant under the reviewed constitutional revision. This does
+    /// not replace other clauses or make a pending quorum proposal effective.
+    pub async fn issue_grant_as(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        expected: &Digest,
+        grant: crate::moot::constitution::CapabilityGrant,
+        at_ms: u64,
+    ) -> Result<MootSnapshot, MootError> {
+        self.governance
+            .issue_grant_as(actor, expected, grant, at_ms)
+            .await?;
+        self.refresh_retention_authority().await?;
+        self.snapshot().await
+    }
+
+    /// Withdraw one subject's grants on an exact path without changing other
+    /// clauses, or reusing a consent tied to an older constitution.
+    pub async fn withdraw_grants_as(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        expected: &Digest,
+        subject: [u8; 32],
+        path: &str,
+        at_ms: u64,
+    ) -> Result<MootSnapshot, MootError> {
+        self.governance
+            .withdraw_grants_as(actor, expected, subject, path, at_ms)
+            .await?;
+        self.refresh_retention_authority().await?;
+        self.snapshot().await
+    }
+
     /// Amend the constitution and atomically switch future checkpoint
     /// admission to the accepted authority revision.
     pub async fn amend(

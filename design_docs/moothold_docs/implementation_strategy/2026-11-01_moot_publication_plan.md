@@ -83,6 +83,14 @@ type, map it to the existing owner and record any extension needed there.
 - **Observation grants nothing.** Membership, presence, completion feedback and
   display metadata never become write authority; owners recheck current
   authority and keys at dispatch.
+- **A kept version has its own authority.** D32 in Mere's 2026-12-12 document
+  checkpoints plan: “Use Moot authority scoped to the person and version, with
+  a separately sealed copy. Retain old keys until surviving copies verify.”
+  A user-authorized issuance changes one grant under the reviewed signed
+  constitution predecessor. A competing amendment forces a fresh review;
+  under a quorum, the grant is ineffective until accepted. Withdrawal removes
+  direct grants only for the reviewed person and exact path. Membership and
+  broad path grants do not replace exact version admission at the host.
 
 ## Phases
 

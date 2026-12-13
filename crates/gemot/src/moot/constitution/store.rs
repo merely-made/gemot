@@ -19,6 +19,7 @@ use stickleback::{
     SigningRefusal, StoreTarget, WriterKey,
 };
 
+use super::event::CapabilityGrant;
 use super::wire::{ConstitutionExt, from_operation, to_operation_by, verify};
 use super::{
     Constitution, ConstitutionError, ConstitutionEvent, ConstitutionRules, GovernedAction,
@@ -45,6 +46,15 @@ pub enum ConstitutionStoreError {
     /// More than one independently valid founder genesis is present.
     #[error("constitution store contains conflicting founder genesis operations")]
     ConflictingFounders,
+    /// A narrow issuance cannot repurpose a grant in another scope.
+    #[error("capability grant id already names a different subject or scope")]
+    GrantIdConflict,
+    /// An empty scope or reversed availability window cannot be issued.
+    #[error("invalid capability grant scope or time window")]
+    InvalidGrant,
+    /// The reviewed subject has no direct grant on that exact path.
+    #[error("the reviewed capability grant is already absent")]
+    GrantAbsent,
     /// The author's key did not sign.
     #[error(transparent)]
     Signing(#[from] SigningRefusal),
@@ -323,14 +333,89 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
             .constitution()
             .await?
             .ok_or(ConstitutionStoreError::NotFounded)?;
-        if !authorize_governed(
-            GovernedAction::AmendConstitution,
-            actor.public_key(),
-            &state,
-        ) {
+        self.amend_from(actor, &state, rules, at_ms).await
+    }
+
+    /// Author exactly one grant change against an explicitly reviewed revision.
+    /// `accept` checks the signed predecessor again after signing.
+    pub(super) async fn issue_grant_as(
+        &self,
+        actor: &dyn WriterKey,
+        expected: &Digest,
+        grant: CapabilityGrant,
+        at_ms: u64,
+    ) -> Result<(), ConstitutionStoreError> {
+        let state = self.reviewed_constitution(expected).await?;
+        if grant.path_prefix.is_empty()
+            || grant
+                .expires_at_ms
+                .is_some_and(|end| end < grant.not_before_ms)
+        {
+            return Err(ConstitutionStoreError::InvalidGrant);
+        }
+        if state
+            .rules
+            .capability_grants
+            .get(&grant.id)
+            .is_some_and(|existing| {
+                existing.subject != grant.subject || existing.path_prefix != grant.path_prefix
+            })
+        {
+            return Err(ConstitutionStoreError::GrantIdConflict);
+        }
+        let mut rules = state.rules.clone();
+        rules.grant(grant);
+        self.amend_from(actor, &state, rules, at_ms).await?;
+        Ok(())
+    }
+
+    /// Withdraw the direct grants for one exact subject and path, leaving
+    /// unrelated and ancestor paths unchanged.
+    pub(super) async fn withdraw_grants_as(
+        &self,
+        actor: &dyn WriterKey,
+        expected: &Digest,
+        subject: [u8; 32],
+        path: &str,
+        at_ms: u64,
+    ) -> Result<(), ConstitutionStoreError> {
+        let state = self.reviewed_constitution(expected).await?;
+        let mut rules = state.rules.clone();
+        rules
+            .capability_grants
+            .retain(|_, grant| grant.subject != subject || grant.path_prefix != path);
+        if rules.capability_grants.len() == state.rules.capability_grants.len() {
+            return Err(ConstitutionStoreError::GrantAbsent);
+        }
+        self.amend_from(actor, &state, rules, at_ms).await?;
+        Ok(())
+    }
+
+    async fn reviewed_constitution(
+        &self,
+        expected: &Digest,
+    ) -> Result<Constitution, ConstitutionStoreError> {
+        let state = self
+            .constitution()
+            .await?
+            .ok_or(ConstitutionStoreError::NotFounded)?;
+        if &state.revision != expected {
+            return Err(ConstitutionError::StaleRevision.into());
+        }
+        Ok(state)
+    }
+
+    async fn amend_from(
+        &self,
+        actor: &dyn WriterKey,
+        state: &Constitution,
+        rules: ConstitutionRules,
+        at_ms: u64,
+    ) -> Result<Operation<ConstitutionExt>, ConstitutionStoreError> {
+        if !authorize_governed(GovernedAction::AmendConstitution, actor.public_key(), state) {
             return Err(ConstitutionError::Unauthorized.into());
         }
-        let event = ConstitutionEvent::amended(state.revision, rules, at_ms);
+        let event = ConstitutionEvent::amended(state.revision.clone(), rules, at_ms);
         self.author_event(actor, &event).await
     }
 
@@ -379,6 +464,10 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         Ok(operations)
     }
 }
+
+#[cfg(test)]
+#[path = "store_grant_tests.rs"]
+mod grant_tests;
 
 #[cfg(test)]
 mod tests {

@@ -22,7 +22,7 @@ use stickleback::{
 };
 
 use crate::moot::constitution::{
-    Constitution, ConstitutionRules, ConstitutionStore, ConstitutionStoreError,
+    CapabilityGrant, Constitution, ConstitutionRules, ConstitutionStore, ConstitutionStoreError,
 };
 
 use super::super::records::GovernedCheckpointAuthority;
@@ -178,6 +178,37 @@ impl<B: Backend + Clone> MootGovernance<B> {
         at_ms: u64,
     ) -> Result<MootGovernanceSnapshot, MootGovernanceError> {
         self.store.author_amendment_as(actor, rules, at_ms).await?;
+        self.snapshot().await
+    }
+
+    /// Issue one explicitly requested grant under the reviewed predecessor.
+    /// A quorum may retain the proposal before it appears in the accepted rules.
+    pub async fn issue_grant_as(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        expected: &Digest,
+        grant: CapabilityGrant,
+        at_ms: u64,
+    ) -> Result<MootGovernanceSnapshot, MootGovernanceError> {
+        self.store
+            .issue_grant_as(actor, expected, grant, at_ms)
+            .await?;
+        self.snapshot().await
+    }
+
+    /// Withdraw one subject's direct grants on an exact path under the
+    /// reviewed predecessor. An ancestor path is not part of this amendment.
+    pub async fn withdraw_grants_as(
+        &self,
+        actor: &dyn stickleback::WriterKey,
+        expected: &Digest,
+        subject: [u8; 32],
+        path: &str,
+        at_ms: u64,
+    ) -> Result<MootGovernanceSnapshot, MootGovernanceError> {
+        self.store
+            .withdraw_grants_as(actor, expected, subject, path, at_ms)
+            .await?;
         self.snapshot().await
     }
 
