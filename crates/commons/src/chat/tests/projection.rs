@@ -1,17 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::sync::Arc;
 
 #[tokio::test]
 async fn revoked_author_mutations_filter_with_their_original() {
-    // An edit or deletion referencing a filtered-out original would fail
-    // `apply_event`'s projected-original check. One verdict per stable root
-    // is what keeps the fold from turning revocation into a hard error.
     let founder = InMemoryProvider::from_seed([0x71; 32]);
     let writer = Arc::new(InMemoryProvider::from_seed([0x72; 32]));
     let subject = writer.master_public_key().to_bytes();

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Governed directory and agreed work on the existing Moot objects lane.
 #[cfg(feature = "work-host")]
 pub mod keeper;
 pub mod namespace;
@@ -23,8 +21,6 @@ pub struct WorkflowFact {
     pub event: WorkflowEvent,
     pub by: [u8; 32],
     pub op_hash: RecordId,
-    /// Complete signed operation survives prefix pruning. A checkpoint signer
-    /// cannot manufacture another worker's consent by filling projection fields.
     pub proof: stickleback::DropRecord,
 }
 
@@ -57,8 +53,6 @@ impl WorkflowFact {
         let Some(body) = op.body.as_ref() else {
             return false;
         };
-        // Decode only a primitive workflow event here. Do not recurse into a
-        // checkpoint someone placed inside its purported operation proof.
         let Ok(super::MootEvent::Workflow { event }) =
             p2panda_core::cbor::decode_cbor_strict(body.to_bytes().as_slice())
         else {

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[tokio::test]
@@ -186,7 +180,6 @@ async fn identical_signed_ciphertext_survives_native_drop_and_reticulum_tcp() {
     let server = ReticulumTransport::builder(server_keypair)
         .alpns(vec![alpn.clone()])
         .interfaces(vec![ReticulumInterface::TcpServer { bind: addr }])
-        // RNS 1.6.0 stamping: a fixture should not wait on announce mining.
         .network_stamps(transport::NetworkStampPolicy::rns_1_6_0())
         .announce_interval(Duration::from_millis(100))
         .bind()
@@ -195,7 +188,6 @@ async fn identical_signed_ciphertext_survives_native_drop_and_reticulum_tcp() {
     let client = ReticulumTransport::builder(client_keypair)
         .alpns(vec![alpn.clone()])
         .interfaces(vec![ReticulumInterface::TcpClient { addr }])
-        // RNS 1.6.0 stamping: a fixture should not wait on announce mining.
         .network_stamps(transport::NetworkStampPolicy::rns_1_6_0())
         .announce_interval(Duration::from_millis(100))
         .connect_timeout(Duration::from_secs(10))
@@ -225,10 +217,6 @@ async fn identical_signed_ciphertext_survives_native_drop_and_reticulum_tcp() {
     assert_eq!(received, expected);
     let decoded_record: DropRecord = decode_cbor(received.as_slice()).unwrap();
     assert_eq!(decoded_record, canonical_record);
-    // `decode_operation_record` goes through `Header::decode`, which
-    // verifies the signature before it will return a header, so reaching
-    // this unwrap IS the signature assertion. The body commitment and log
-    // rules still get asserted explicitly.
     let decoded = decode_operation_record::<ChatExt>(&decoded_record)
         .unwrap()
         .unwrap();

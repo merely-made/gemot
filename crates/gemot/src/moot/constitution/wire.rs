@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Signed p2panda wire form for constitution events.
-
 use identity::Ed25519Keypair;
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::operation::validate_operation;
@@ -15,25 +7,19 @@ use stickleback::{SigningRefusal, WriterKey, header_by};
 
 use super::ConstitutionEvent;
 
-/// Signed address of a constitution operation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConstitutionExt {
-    /// Moot whose constitution log carries the event.
     pub moot_id: [u8; 32],
 }
 
-/// Malformed constitution operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConstitutionWireError {
-    /// A constitution event always requires its body.
     #[error("constitution operation has no body")]
     MissingBody,
-    /// The body is not a constitution event.
     #[error("constitution operation body is malformed")]
     Malformed,
 }
 
-/// Sign an event at one position in the founder's constitution log.
 pub fn to_operation(
     keypair: &Ed25519Keypair,
     moot_id: [u8; 32],
@@ -44,7 +30,6 @@ pub fn to_operation(
     to_operation_seed(keypair.to_seed(), moot_id, event, seq_num, backlink)
 }
 
-/// Provider-neutral form of [`to_operation`].
 pub fn to_operation_seed(
     signing_seed: [u8; 32],
     moot_id: [u8; 32],
@@ -62,12 +47,6 @@ pub fn to_operation_seed(
     .expect("an in-process key signs")
 }
 
-/// [`to_operation_seed`], signed by `key` wherever it is held (dramatis
-/// persona document D92).
-///
-/// # Errors
-///
-/// [`SigningRefusal`]: the key did not sign.
 pub fn to_operation_by(
     key: &dyn WriterKey,
     moot_id: [u8; 32],
@@ -90,7 +69,6 @@ pub fn to_operation_by(
     })
 }
 
-/// Decode an event without independently verifying its signature.
 pub fn from_operation(
     operation: &Operation<ConstitutionExt>,
 ) -> Result<ConstitutionEvent, ConstitutionWireError> {
@@ -101,7 +79,6 @@ pub fn from_operation(
     decode_cbor_strict(body.to_bytes().as_slice()).map_err(|_| ConstitutionWireError::Malformed)
 }
 
-/// Verify the signed header and body commitment.
 pub fn verify(operation: &Operation<ConstitutionExt>) -> bool {
     validate_operation(operation).is_ok() && operation.hash == operation.header.hash()
 }
@@ -131,12 +108,6 @@ mod tests {
         assert_eq!(from_operation(&operation).unwrap(), event);
         assert!(verify(&operation));
 
-        // The moot id is signed, but in-memory tampering no longer shows up:
-        // p2panda 0.7.1 re-encodes a header from the CBOR cache it decoded, so
-        // mutating `extensions` cannot change what was signed. The claim is
-        // therefore tested on the bytes — a different moot id signs to
-        // different header bytes, and corrupting the encoded extension region
-        // (which `encode_header` appends last) makes the header fail to decode.
         let elsewhere = to_operation(&keypair, [9; 32], &event, 0, None);
         assert_ne!(operation.header.encode(), elsewhere.header.encode());
         let mut replayed = operation.header.encode();

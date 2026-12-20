@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::store::Record;
 use super::{PoolContribution, PoolError, PoolEvent, PoolExt, PoolStore, PoolTarget};
 use muniment::Backend;
@@ -8,42 +5,28 @@ use p2panda_core::{Operation, cbor::encode_cbor};
 use std::collections::{BTreeMap, BTreeSet};
 use stickleback::{CausalEntry, causal_projection};
 
-/// Private projected coordination state. It is not a public service directory.
 #[derive(Clone, Debug)]
 pub struct PoolView {
-    /// Stable pool ID.
     pub pool: [u8; 32],
-    /// Internal revision binding retained facts and current known authority.
     pub revision: [u8; 32],
-    /// Any missing dependency prevents forwarding until the prefix is complete.
     pub pending: bool,
     pub(crate) contributions: BTreeMap<([u8; 32], [u8; 32]), PoolContribution>,
     pub(crate) targets: BTreeMap<[u8; 32], PoolTarget>,
 }
 
-/// Short-lived authorization, independent of a worker's fresh liveness proof.
 #[derive(Clone, Debug)]
 pub struct PoolAuthorization {
-    /// Authority revision checked by the runtime on every refresh.
     pub revision: [u8; 32],
-    /// Expected worker's scoped service key.
     pub service_key: [u8; 32],
-    /// Expected final recipient key, checked through the opaque relay stream.
     pub recipient_key: [u8; 32],
-    /// Current contribution's concurrent-flow ceiling.
     pub max_sessions: usize,
-    /// Intersected contribution and target byte allowance.
     pub max_bytes: u64,
-    /// Contribution's forwarding rate allowance.
     pub bytes_per_second: u64,
-    /// Local expiry including the maximum stale-authority window.
     pub expires_at_ms: u64,
 }
 
 #[cfg(feature = "relay-pool-native")]
 impl PoolAuthorization {
-    /// Intersect a freshly read authority snapshot with this receiver's verified
-    /// liveness deadline. Refreshing authority never extends a live observation.
     pub fn relay_grant(
         &self,
         now_ms: u64,
@@ -149,7 +132,6 @@ impl PoolView {
         })
     }
 
-    /// Get one unambiguous owner/device contribution from this private view.
     pub fn contribution(&self, device: [u8; 32]) -> Option<&PoolContribution> {
         if self.pending {
             return None;
@@ -165,8 +147,6 @@ impl PoolView {
 }
 
 impl<B: Backend + Clone> PoolStore<B> {
-    /// Re-read actual Moot authority before deriving a short-lived permission.
-    /// A cached positive result can last no longer than max_authority_age_ms.
     pub async fn authorize(
         &self,
         requester: [u8; 32],

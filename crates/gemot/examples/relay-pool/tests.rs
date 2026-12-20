@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::config::Config;
 use gemot::moot::relay::{PoolPolicy, PoolTarget, host::WorkerAccess};
 use gemot::moot::{AvailabilityPolicy, ErasurePolicy, KeepBound, MootId, PolicyRevision};
@@ -189,7 +186,6 @@ fn mismatched_control_ticket_is_refused_before_any_connection() {
     assert!(load(dir.path(), &config).is_err());
     config["control_peers"][0]["ticket"] = json!(right);
     assert!(load(dir.path(), &config).is_ok());
-    // A version 1 binding, an attestation in place of a signed carrier.
     let salt = [b"gemot/relay/control/v1/".as_slice(), &[41; 32], &[51; 32]].concat();
     config["control_peers"][0]["binding"] =
         json!({"device":vec![51u8;32],"attestation":owner.attest_derived_key(&salt).unwrap()});
@@ -197,9 +193,6 @@ fn mismatched_control_ticket_is_refused_before_any_connection() {
     assert!(!dir.path().join("bootstrap.json").exists());
 }
 
-/// The sample declaration parses as the one custody takes, validates, and
-/// asks for this pool's carriers, its control binding, the session signer
-/// and the group secret, with no keypair release.
 #[test]
 fn the_sample_declaration_asks_for_carriers_signatures_and_one_secret() {
     use castellan_client::custody_identity::CustodyIdentity;

@@ -1,33 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Two Moot lanes converge over one transport pair, on distinct lane ids.
-//!
-//! ## The defect this file found, diagnosed 2026-07-31
-//!
-//! Every `LogSync` instance used to register the same hardcoded protocol id
-//! (`p2panda/log_sync/v1`) on the shared endpoint, and the endpoint keeps
-//! exactly one handler per id (`BTreeMap::insert`, last writer wins,
-//! silently). So the last-joined lane received ALL inbound sync sessions and
-//! every other lane stopped converging. Symptoms measured before diagnosis:
-//! each lane fine alone, any two lanes broken in both join orders, and
-//! per-lane *topics* useless, because topics live inside the sync protocol
-//! while routing happens at the ALPN, before any topic is read.
-//!
-//! The first fix was in the p2panda fork: `LogSync::builder().protocol_id(...)`,
-//! surfaced through `JoinedSpace::join`'s required `lane` argument. Since
-//! murm_under_p2mere B4 (decision 43) the host serves one space sync protocol,
-//! `murm/sync/v1`, and the dialer names the lane inside the secured session,
-//! so lanes no longer compete for an ALPN, and joining one lane twice on a
-//! host is refused instead of starving the first. Every lane kind sharing a
-//! host still names itself, scoped to its space id, and the tests below are
-//! the receipt that the combination converges. The join-order variant is kept
-//! because order was the original symptom: it must stay green in both orders,
-//! not merely in the one that happened to work.
-
 use identity::delegation::Issue;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -56,7 +26,6 @@ use mooting::{ElectorateSnapshot, RecognitionContext, RecognitionPolicy};
 const MOOT: [u8; 32] = [0x7c; 32];
 const ROOT_GRANT: [u8; 32] = [0x7d; 32];
 
-/// One peer holding both lanes, joined in the order a host would.
 struct BothLanes {
     constitution: ConstitutionStore<MemoryBackend>,
     delegations: MootDelegationStore<MemoryBackend>,
@@ -65,9 +34,6 @@ struct BothLanes {
 }
 
 impl BothLanes {
-    /// `delegation_first` flips which lane joins first. Under the original
-    /// defect the last-joined lane stole all inbound sync, so both orders
-    /// staying green is the proof that order no longer matters.
     async fn join(
         transport: &IrohOverlay,
         constitution: ConstitutionStore<MemoryBackend>,
@@ -174,20 +140,11 @@ async fn two_lanes_sharing_one_topic_both_converge() {
     lanes_converge(false).await;
 }
 
-/// The same proof with the join order reversed.
-///
-/// Join order was the defect's original symptom: before the per-lane protocol
-/// id, whichever lane registered last on the endpoint received all inbound
-/// sync and the other stalled. Keeping both orders green is what proves the
-/// fix removed the order sensitivity rather than moving it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_lanes_converge_whichever_joins_the_topic_first() {
     lanes_converge(true).await;
 }
 
-/// The product-shaped join: one call, all seven lanes, a late peer catching up
-/// on retained governance. This is `Moot::join_lanes`' receipt, and the shape
-/// Turnstone's place worker holds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_late_peer_catches_up_on_the_whole_lane_set() {
     use super::MootRetentionSettings;
@@ -229,7 +186,6 @@ async fn a_late_peer_catches_up_on_the_whole_lane_set() {
     let root = InMemoryProvider::from_seed([0x78; 32]);
     let root_id = root.master_public_key().to_bytes();
 
-    // Alice's Moot holds retained governance before any lane joins.
     let alice_moot = Moot::in_memory(super::MootId(MOOT), root_id, retention.clone());
     alice_moot
         .found(
@@ -328,8 +284,6 @@ async fn a_late_peer_catches_up_on_the_whole_lane_set() {
     assert_eq!(snapshot.membership.members.len(), 1);
     assert_eq!(snapshot.tulpa.facts.len(), 1);
     assert_eq!(snapshot.flora.rounds.len(), 1);
-    // Every lane reports its own sync activity: a host status surface must be
-    // able to say WHICH lane is behind, not that "some lane" is.
     let status = bob_lanes.sync_status();
     assert!(
         status[0].ops_received >= 1,
@@ -384,10 +338,6 @@ async fn lanes_converge(delegation_first: bool) {
         delegation_depth: 2,
     });
 
-    // Author on both lanes BEFORE joining, matching the single-lane proofs and
-    // the product scenario: retained state exists, a late joiner catches up
-    // through initial sync. Post-join authoring reaching live peers is the
-    // publish path's job and a separate proof.
     let alice_constitution = ConstitutionStore::in_memory(MOOT, root_id);
     let alice_delegations = MootDelegationStore::in_memory(MOOT);
     alice_constitution
@@ -448,8 +398,6 @@ async fn lanes_converge(delegation_first: bool) {
     )
     .await;
 
-    // Both lanes must arrive. A single shared assertion would let one lane
-    // carry the test while the other silently never converged.
     let converged = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let constitution_here = bob.constitution.constitution().await.unwrap().is_some();
@@ -468,8 +416,6 @@ async fn lanes_converge(delegation_first: bool) {
     })
     .await;
 
-    // Rule out a silent authoring failure before blaming the topic: the
-    // publisher must hold what the receiver is waiting for.
     assert!(alice.constitution.constitution().await.unwrap().is_some());
     assert_eq!(
         alice
@@ -494,7 +440,6 @@ async fn lanes_converge(delegation_first: bool) {
             .certificate_count(),
     );
 
-    // Sibling traffic must not have been absorbed as this lane's own.
     assert_eq!(
         bob.constitution
             .constitution()

@@ -1,24 +1,11 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Deterministic group-policy evaluation over a frozen electorate.
-
 use std::collections::BTreeSet;
 
 use p2panda_core::Hash;
 use p2panda_core::cbor::encode_cbor;
 use serde::{Deserialize, Serialize};
 
-/// Canonical bytes of a member's signing key.
 pub type MemberKey = [u8; 32];
 
-/// A group membership set at one signed revision.
-///
-/// Freezing membership is essential: later joins or departures must not alter
-/// whether an earlier proposal met its recognition policy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ElectorateSnapshot {
     pub group_id: [u8; 32],
@@ -40,21 +27,16 @@ impl ElectorateSnapshot {
     }
 }
 
-/// How eligible endorsements become group recognition.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RecognitionPolicy {
-    /// One eligible member is enough.
     AnyEligible,
-    /// A fixed number of eligible members must endorse.
     Threshold { required: u32 },
-    /// A fraction of the frozen electorate, rounded up, with an absolute floor.
     Fraction {
         numerator: u32,
         denominator: u32,
         minimum: u32,
     },
-    /// Every member in the frozen electorate must endorse.
     Unanimous,
 }
 
@@ -87,7 +69,6 @@ pub enum RecognitionPolicyError {
     Encoding,
 }
 
-/// Policy plus the membership revision against which it is evaluated.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecognitionContext {
     pub policy: RecognitionPolicy,
@@ -99,7 +80,6 @@ impl RecognitionContext {
         Self { policy, electorate }
     }
 
-    /// Content identity of the policy and frozen electorate.
     pub fn fingerprint(&self) -> Result<[u8; 32], RecognitionPolicyError> {
         let encoded = encode_cbor(self).map_err(|_| RecognitionPolicyError::Encoding)?;
         let mut bytes = b"mooting/recognition-context/v1\0".to_vec();
@@ -154,7 +134,6 @@ fn endorsements_count(endorsements: &BTreeSet<MemberKey>, electorate: &BTreeSet<
     endorsements.intersection(electorate).count() as u64
 }
 
-/// Inspectable result of one recognition evaluation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecognitionDecision {
     pub group_id: [u8; 32],

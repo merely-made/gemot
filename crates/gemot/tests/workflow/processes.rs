@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Synthetic loopback adapter only. Production hosts supply authenticated subjects
-//! and their bounded Murm/Eidetic fetch adapter; this test fixes the reader root.
 use super::*;
 pub fn spawn(dir: &Path, role: &str) -> std::process::Child {
     Command::new(std::env::current_exe().unwrap())
@@ -213,7 +210,6 @@ pub async fn role(dir: &Path, role: &str) {
             );
             let hits = index.search("painting", 10);
             assert_eq!(hits.len(), 1);
-            // This reviewer has Write capability to report a signed retrieval claim.
             let agreement = moot
                 .work_view(WORK, 22)
                 .await

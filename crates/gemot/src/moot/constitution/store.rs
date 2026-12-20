@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Muniment-backed constitution operation store.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -28,34 +20,24 @@ use super::{
 
 const LOG_ID: u64 = 0;
 
-/// Constitution store or governance rejection.
 #[derive(Debug, thiserror::Error)]
 pub enum ConstitutionStoreError {
-    /// Shared backend failure.
     #[error(transparent)]
     Store(#[from] StoreError),
-    /// Shared processor rejection.
     #[error(transparent)]
     Process(#[from] ProcessError),
-    /// Signed event was malformed or invalid under the current fold.
     #[error(transparent)]
     Constitution(#[from] ConstitutionError),
-    /// The Moot has not accepted genesis.
     #[error("constitution is not founded")]
     NotFounded,
-    /// More than one independently valid founder genesis is present.
     #[error("constitution store contains conflicting founder genesis operations")]
     ConflictingFounders,
-    /// A narrow issuance cannot repurpose a grant in another scope.
     #[error("capability grant id already names a different subject or scope")]
     GrantIdConflict,
-    /// An empty scope or reversed availability window cannot be issued.
     #[error("invalid capability grant scope or time window")]
     InvalidGrant,
-    /// The reviewed subject has no direct grant on that exact path.
     #[error("the reviewed capability grant is already absent")]
     GrantAbsent,
-    /// The author's key did not sign.
     #[error(transparent)]
     Signing(#[from] SigningRefusal),
 }
@@ -96,9 +78,6 @@ impl OperationPolicy<ConstitutionExt> for ConstitutionPolicy {
             ConstitutionEvent::Genesis {
                 moot_id, founder, ..
             } if moot_id == self.moot_id && founder == self.founder && author == self.founder => {}
-            // Amendment authority is evaluated against the prior accepted
-            // constitution in `accept`. The processor must retain individual
-            // quorum signatures before their threshold is met.
             ConstitutionEvent::Amended { .. } => {}
             ConstitutionEvent::Genesis { .. } => {
                 return Err(Reject::new(
@@ -114,7 +93,6 @@ impl OperationPolicy<ConstitutionExt> for ConstitutionPolicy {
     }
 }
 
-/// One Moot's constitution log over a shared backend.
 #[derive(Clone)]
 pub struct ConstitutionStore<B> {
     moot_id: [u8; 32],
@@ -122,11 +100,9 @@ pub struct ConstitutionStore<B> {
     store: MunimentStore<B, ConstitutionExt>,
 }
 
-/// Durable redb constitution store.
 pub type ConstitutionFileStore = ConstitutionStore<RedbBackend>;
 
 impl ConstitutionStore<MemoryBackend> {
-    /// Create an ephemeral store rooted in the Moot declaration's founder.
     pub fn in_memory(moot_id: [u8; 32], founder: [u8; 32]) -> Self {
         Self {
             moot_id,
@@ -137,7 +113,6 @@ impl ConstitutionStore<MemoryBackend> {
 }
 
 impl ConstitutionStore<RedbBackend> {
-    /// Open durable constitutional state for one declared Moot.
     pub fn open(
         path: impl AsRef<Path>,
         moot_id: [u8; 32],
@@ -150,13 +125,6 @@ impl ConstitutionStore<RedbBackend> {
         })
     }
 
-    /// Open durable constitutional state by discovering the founder from the
-    /// retained, signed genesis operation.
-    ///
-    /// This is the restart path for consumers which retain only the Moot id.
-    /// The discovered key is accepted only when the genesis operation verifies,
-    /// addresses `moot_id`, names the same founder as its signer, and is the
-    /// sole valid founder claim in the retained topic.
     pub async fn open_existing(
         path: impl AsRef<Path>,
         moot_id: [u8; 32],
@@ -211,12 +179,10 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         self.founder
     }
 
-    /// Shared space sync store surface.
     pub fn sync_store(&self) -> MunimentStore<B, ConstitutionExt> {
         self.store.clone()
     }
 
-    /// Admit a signed operation after governance preflight.
     pub async fn accept(
         &self,
         operation: &Operation<ConstitutionExt>,
@@ -254,7 +220,6 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         Ok(processor.process(operation).await?.inserted())
     }
 
-    /// Fold every retained operation into the accepted current law.
     pub async fn constitution(&self) -> Result<Option<Constitution>, ConstitutionStoreError> {
         let operations = self.operations().await?;
         Ok(Constitution::fold(
@@ -264,7 +229,6 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         ))
     }
 
-    /// Author genesis with the configured founder key.
     pub async fn author_genesis(
         &self,
         signing_seed: [u8; 32],
@@ -284,8 +248,6 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         .await
     }
 
-    /// [`Self::author_genesis`], signed by `founder` wherever its key is held
-    /// (dramatis persona document D92).
     pub async fn author_genesis_as(
         &self,
         founder: &dyn WriterKey,
@@ -311,7 +273,6 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         self.author_event(founder, &event).await
     }
 
-    /// Author the next amendment under the prior accepted rule.
     pub async fn author_amendment(
         &self,
         signing_seed: [u8; 32],
@@ -322,7 +283,6 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         self.author_amendment_as(&actor, rules, at_ms).await
     }
 
-    /// [`Self::author_amendment`], signed by `actor` wherever its key is held.
     pub async fn author_amendment_as(
         &self,
         actor: &dyn WriterKey,
@@ -336,8 +296,6 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         self.amend_from(actor, &state, rules, at_ms).await
     }
 
-    /// Author exactly one grant change against an explicitly reviewed revision.
-    /// `accept` checks the signed predecessor again after signing.
     pub(super) async fn issue_grant_as(
         &self,
         actor: &dyn WriterKey,
@@ -368,8 +326,6 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         self.amend_from(actor, &state, rules, at_ms).await
     }
 
-    /// Withdraw the direct grants for one exact subject and path, leaving
-    /// unrelated and ancestor paths unchanged.
     pub(super) async fn withdraw_grants_as(
         &self,
         actor: &dyn WriterKey,
@@ -440,8 +396,6 @@ impl<B: Backend + Clone> ConstitutionStore<B> {
         Ok(self.store.get_latest_entry(author, &LOG_ID).await?)
     }
 
-    /// Retained accepted-operation corpus. Aggregate carriers use this to bind
-    /// checkpoint authority evidence beside Moot object records.
     pub(crate) async fn operations(
         &self,
     ) -> Result<Vec<Operation<ConstitutionExt>>, ConstitutionStoreError> {

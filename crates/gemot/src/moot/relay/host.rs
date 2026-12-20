@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Bounded composition of existing pool authority and disposable readiness.
-//! The caller owns custody, verified authority checkpoints, clock and task lifetime.
-//! Reopening retained records never supplies an availability observation.
-
 use super::{LiveOffer, OfferBook, OfferProbe, PoolError, PoolStore, PoolTarget};
 use muniment::Backend;
 use murm_relay::{RelayGrant, RelayRequest};
@@ -21,18 +14,13 @@ pub use worker::{
     I2pWorker, WorkerAdmission, WorkerCarriers, WorkerLimits, WorkerReport, WorkerStop,
 };
 
-/// Owner time, absent when its validity/uncertainty policy cannot be satisfied.
 pub type OwnerClock = Arc<dyn Fn() -> Option<u64> + Send + Sync>;
-/// Current custody binding, absent on lock/loss. A changed epoch needs a new host.
 pub type CustodyEpoch = Arc<dyn Fn() -> Option<u64> + Send + Sync>;
 
-/// A locally selected audience/target pair, additionally checked against Moot law.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkerAccess {
-    /// Requester's stable admitted subject, restricted to operator configuration.
     pub requester: [u8; 32],
-    /// Independently selected recipient pin and an additional local byte ceiling.
     pub target: PoolTarget,
 }
 
@@ -53,8 +41,6 @@ struct CachedGrant {
     not_after_ms: u64,
 }
 
-/// One host's live, bounded authorization view. Clones share all observations.
-/// No raw positive/negative permission setter is exposed.
 pub struct WorkerAuthority<B: Backend + Clone> {
     state: Arc<Mutex<State<B>>>,
     snapshot: Arc<RwLock<Snapshot>>,
@@ -88,12 +74,6 @@ impl<B: Backend + Clone> Clone for WorkerAuthority<B> {
     }
 }
 impl<B: Backend + Clone> WorkerAuthority<B> {
-    /// Bind a host to an already-verified authority checkpoint and custody epoch.
-    /// Refreshes cannot move this checkpoint's receiver-local monotonic deadline.
-    /// A fresh checkpoint is installed by constructing a new host after verification.
-    ///
-    /// # Errors
-    /// Refuses missing/expired custody or clock, invalid bounds and duplicate access.
     pub fn new(
         store: PoolStore<B>,
         device: [u8; 32],
@@ -154,8 +134,6 @@ impl<B: Backend + Clone> WorkerAuthority<B> {
             .grants
             .clear();
     }
-    /// Irreversibly stop this host binding, including all clones and late reads.
-    /// Reopening requires a new host, fresh readiness and current authority.
     pub fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
         self.clear();
@@ -175,12 +153,6 @@ impl<B: Backend + Clone> WorkerAuthority<B> {
         state.last_time = now.unwrap();
         Ok(state.last_time)
     }
-    /// Start a fresh readiness challenge for this currently authorized enrollment.
-    /// The owner selects whether its response represents local or remote readiness;
-    /// a local response alone is not proof of public route reachability.
-    ///
-    /// # Errors
-    /// Refuses unavailable authority/custody, invalid leases or an unknown device.
     pub async fn probe(&self, lease: Duration) -> Result<OfferProbe, PoolError> {
         if lease.is_zero() || lease > self.max_availability {
             return Err(PoolError::Invalid);
@@ -201,10 +173,6 @@ impl<B: Backend + Clone> WorkerAuthority<B> {
             now,
         )
     }
-    /// Check a one-use response against the current encrypted pool records.
-    ///
-    /// # Errors
-    /// Refuses stale, replayed, foreign or incorrectly signed observations.
     pub async fn confirm(
         &self,
         probe: &OfferProbe,
@@ -218,11 +186,6 @@ impl<B: Backend + Clone> WorkerAuthority<B> {
         let view = state.store.view(now).await?;
         state.offers.confirm(&view, probe, signature)
     }
-    /// Refresh bounded grants from real current authority, independently of readiness.
-    /// Failure clears the old cache. Cached grants also expire without this task.
-    ///
-    /// # Errors
-    /// Refuses invalidated custody/clock/checkpoints or unreadable control state.
     pub async fn refresh(&self) -> Result<usize, PoolError> {
         let mut state = self.state.lock().await;
         let now = self.time(&mut state)?;
@@ -279,7 +242,6 @@ impl<B: Backend + Clone> WorkerAuthority<B> {
             }
         }
     }
-    /// Synchronous live check for Murm's existing forwarding callback.
     pub fn authorize(&self, subject: [u8; 32], request: &RelayRequest) -> Option<RelayGrant> {
         if request.pool != self.pool
             || self.closed.load(Ordering::SeqCst)

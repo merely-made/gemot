@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::common::*;
 use eidetic::{
     BlobManifest, BlobSource, Hash, ManifestId, PrivacyClass, ProvenanceRecord, SchemaRef,
@@ -99,7 +98,6 @@ async fn restart_checks_copies_and_live_withdrawal_expiry_and_reader_rights() {
         .unwrap();
     assert_eq!(source.calls, 1);
     source.items.clear();
-    // Reconciliation after host reconstruction discovers verified owner copies.
     let k = keeper();
     let jobs = k.jobs(&store).await.unwrap();
     assert_eq!(jobs, vec![job.clone()]);
@@ -202,7 +200,6 @@ async fn restart_checks_copies_and_live_withdrawal_expiry_and_reader_rights() {
         .unwrap()
         .is_empty()
     );
-    // Cancellation never destroys accepted history or selects a garbage-collection policy.
     moot.work_for_identity(
         &person(8),
         event(
@@ -270,7 +267,6 @@ async fn failed_acquisition_retries_and_private_or_corrupt_bytes_refuse() {
     k.reconcile(&moot, &mut store, WORK, 23, &mut source, None)
         .await
         .unwrap();
-    // Actual stored corruption is detected on restart, even with a Retained flag.
     let body = store
         .list(&format!("retained/{}/body/", hex(k.owner)))
         .await

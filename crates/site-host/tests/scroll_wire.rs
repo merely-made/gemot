@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Literal donor compatibility fixtures. Expected wire bytes are deliberately
-//! independent of the response encoder shared with resident publishers.
-
 use gemot_site_host::{LocalServer, Publication, PublishedSnapshotV1, Site};
 use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use std::{
@@ -146,7 +137,6 @@ fn local_tls_scroll_exact_bytes_replacement_refusal_and_listener_close() {
         b"59 Invalid request\r\n"
     );
 
-    // Source edits do not mutate the already installed saved snapshot.
     fs::write(
         site.root().join("index.scroll"),
         "# Nouveau 雪\r\nSaved replacement.\r\n",

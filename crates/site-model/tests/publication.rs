@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
 #![cfg(feature = "publication")]
 
 use eidetic::manifest::{load_manifest, save_manifest};
@@ -508,7 +503,6 @@ fn membership_alone_cannot_publish_or_select() {
                 .await
                 .is_err()
         );
-        // Public reading does not request a reader identity at all.
         publication::open(&f.peer, &mut store, &selection, 20)
             .await
             .unwrap();

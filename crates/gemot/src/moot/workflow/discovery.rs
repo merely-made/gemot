@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Signed, expiring catalogue hints. Murm carries bytes; Gemot owns semantics.
 use super::namespace::CollectionTarget;
 use super::{RecordId, canonical_ids, hex, text};
 use crate::moot::{CollectionVersion, Moot, MootError};
@@ -17,7 +15,6 @@ use std::collections::BTreeMap;
 pub const MAX_ADVERTISEMENT_BYTES: usize = 16 * 1024;
 #[path = "discovery/protected.rs"]
 pub mod protected;
-/// A signed disclosure boundary. None on a V1 advertisement remains public.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogueAudience {
     pub members_of: RecordId,
@@ -76,7 +73,6 @@ impl CatalogueDescription {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogueAdvertisement {
     pub version: u16,
-    // Omitted for legacy public hints so their signed V1 bytes stay unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audience: Option<CatalogueAudience>,
     pub collection: CollectionVersion,
@@ -84,7 +80,6 @@ pub struct CatalogueAdvertisement {
     pub sequence: u64,
     pub issued_at_ms: u64,
     pub expires_at_ms: u64,
-    /// None withdraws this provider's hint, retaining its sequence watermark.
     pub description: Option<CatalogueDescription>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,8 +103,6 @@ impl SignedCatalogueAdvertisement {
             return Err("advertisement provider mismatch".into());
         }
         let salt = salt(advertisement.collection.collection.moot_id);
-        // Signed where the provider keeps the key (dramatis persona document
-        // D92).
         let (signer, signature) = identity
             .sign_derived(&salt, &Self::message(&advertisement)?)
             .map_err(|e| e.to_string())?;
@@ -216,7 +209,6 @@ impl CatalogueDirectory {
     pub fn encode(&self) -> Result<Vec<u8>, String> {
         encode_cbor(self).map_err(|e| e.to_string())
     }
-    /// Restore watermarks without trusting cached authority or expiry.
     pub fn decode(bytes: &[u8], max_entries: usize) -> Result<Self, String> {
         if bytes.len() > max_entries.saturating_mul(MAX_ADVERTISEMENT_BYTES + 128) {
             return Err("directory byte ceiling".into());
@@ -252,7 +244,6 @@ impl CatalogueDirectory {
         self.receive_verified(moot, reader, hint, now, max_lifetime_ms, max_entries)
             .await
     }
-    /// Only a successfully opened current-epoch envelope can use this ingress.
     pub async fn receive_protected<B: Backend + Clone>(
         &mut self,
         moot: &Moot<B>,

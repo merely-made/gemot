@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use crate::Publication;
 use std::{
     io::{Read, Write},
@@ -16,8 +10,6 @@ use std::{
     time::Duration,
 };
 
-/// A process-local publication with an ephemeral localhost TLS identity.
-/// Dropping this handle stops accepting clients; active reads time out.
 pub struct ScrollServer {
     address: SocketAddr,
     publication: Arc<RwLock<Publication>>,
@@ -54,7 +46,6 @@ impl ScrollServer {
                 while !stop.load(Ordering::Relaxed) {
                     match listener.accept() {
                         Ok((socket, _)) => {
-                            // Windows accepts inherit the listener nonblocking flag.
                             if socket.set_nonblocking(false).is_err() {
                                 continue;
                             }

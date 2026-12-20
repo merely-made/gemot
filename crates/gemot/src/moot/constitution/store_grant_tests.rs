@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 const MOOT: [u8; 32] = [9; 32];
@@ -89,8 +86,6 @@ impl WriterKey for CompetingSigner {
     }
 
     fn sign(&self, bytes: &[u8]) -> Result<[u8; 64], SigningRefusal> {
-        // Simulate waiting on a key provider while another writer advances the
-        // live fold. The rival's signer is local and does not call this hook.
         std::thread::scope(|scope| {
             scope
                 .spawn(|| {

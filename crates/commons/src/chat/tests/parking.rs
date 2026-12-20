@@ -1,13 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// Replicas built before a rotation follow it through their key handles.
-/// `stale` is B's twin whose handle is never replaced; C is removed.
 #[tokio::test]
 async fn chat_replicas_follow_a_rotation_through_their_key_handles() {
     use crate::keys::test_group::{Group, keyring};
@@ -62,7 +54,6 @@ async fn chat_replicas_follow_a_rotation_through_their_key_handles() {
         );
     }
 
-    // Once its handle is replaced the stale replica re-admits the record.
     stale_keys.replace(keyring(&group.b));
     assert_eq!(stale.readmit_parked().await.unwrap().admitted, 1);
     assert_eq!(
@@ -114,10 +105,6 @@ async fn a_member_behind_a_rotation_parks_then_readmits_in_order() {
     assert_eq!(projection, a.projection().await.unwrap());
 }
 
-/// The re-admission's insert carries its own unparking write, so the
-/// record becomes stored and stops being parked in one commit: no crash
-/// can strand a stored record in the parking area. Stickleback's
-/// `process_with_writes` tests show that batch applies both or neither.
 #[tokio::test]
 async fn a_readmitted_record_is_stored_and_unparked_in_one_commit() {
     use crate::keys::test_group::keyring;
@@ -174,7 +161,6 @@ async fn a_successor_under_a_held_epoch_parks_behind_its_parked_predecessor() {
     );
     assert_eq!(b.parking_status().await.unwrap().parked, 2);
 
-    // Positive control: with nothing parked the same record is refused.
     let fresh = ChatReplica::in_memory(SPACE, [0xb3; 32], keyring(&group.b));
     assert!(matches!(
         fresh.accept(&second).await,
@@ -203,7 +189,6 @@ async fn a_removed_member_keeps_parked_records_within_its_bound() {
     assert!(c.accept(&before).await.unwrap(), "positive control");
     group.remove_c_and_rotate();
     a_keys.replace(keyring(&group.a));
-    // C's host drains the same frames and refreshes; it installs nothing.
     c.keys().replace(keyring(&group.c));
 
     let mut after = Vec::new();
@@ -227,8 +212,6 @@ async fn a_removed_member_keeps_parked_records_within_its_bound() {
     assert_eq!(bodies(&c.projection().await.unwrap()), ["before removal"]);
     assert_eq!(c.sync_store().operation_count().await.unwrap(), 1);
 
-    // The oldest was the one evicted: given the epoch (a stand-in for being
-    // re-added), the survivors wait on it until it is offered again.
     c.keys().replace(keyring(&group.b));
     assert_eq!(c.readmit_parked().await.unwrap(), evicted_oldest);
     assert!(c.accept(&after[0]).await.unwrap());
@@ -313,8 +296,6 @@ async fn a_tampered_ciphertext_or_another_space_is_refused_not_parked() {
     assert_eq!(b.parking_status().await.unwrap(), ParkingStatus::default());
     assert_eq!(b.sync_store().operation_count().await.unwrap(), 1);
 
-    // Positive controls: epoch ids name no group, so the same foreign
-    // ciphertext addressed here parks; the untampered record is admitted.
     assert!(
         !b.accept(&signed_envelope(SPACE, [0xd4; 32], &foreign))
             .await
@@ -334,7 +315,6 @@ async fn repeated_and_reordered_delivery_parks_each_record_once() {
     }
     assert_eq!(b.parking_status().await.unwrap().parked, 2);
 
-    // `second` arrived first; causal order re-admits `first` before it.
     b.keys().replace(keyring(&group.b));
     assert_eq!(
         b.readmit_parked().await.unwrap(),

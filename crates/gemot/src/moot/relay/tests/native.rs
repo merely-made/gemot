@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use murm_relay::{
     Admission, Credentials, DeviceBudget, DeviceLimits, FlowLimits, RECIPIENT_PROTOCOL,
@@ -40,8 +37,6 @@ pub(super) fn local_policy_for(
         id: profile.into(),
         revision: 1,
     }];
-    // The transport entry verifies the channel-bound subject. The actual pool
-    // target permission is separately checked against current signed Moot law.
     policy.services = BTreeMap::from([(
         PATH.into(),
         ServiceRule::new(
@@ -87,9 +82,6 @@ pub(super) fn admission<'a>(
         active_sessions: 0,
     }
 }
-/// A relay target admits a worker's outgoing leg by the hello's proof bound to
-/// the channel: that leg's key is a device carrier, not the subject's
-/// (dramatis persona document D108).
 pub(super) fn target_admission<'a>(
     policy: &'a LocalNetworkPolicy,
     ledger: &'a RevocationLedger,
@@ -303,7 +295,6 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
             pair(relay, &target_carrier).await;
         }
         pair(&first, &second).await;
-        // Real JoinedSpace/space sync uses ciphertext and the same validating intake.
         let replica = PoolStore::new(
             pool.moot.clone(),
             MemoryBackend::new(),
@@ -394,7 +385,6 @@ async fn native_two_workers_encrypted_forwarding_failover_and_live_withdrawal() 
         let mut received = vec![0; payload.len()];
         stream.read_exact(&mut received).await.unwrap();
         assert_eq!(received, payload);
-        // The granted pool ceiling can be tighter than the local device slots.
         assert!(
             open(client.carrier(), first.local_peer_id(), 4, 8)
                 .await

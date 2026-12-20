@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::super::wire::to_operation_seed;
 use super::*;
 use crate::moot::{MootAccessLevel, MootMember};
@@ -253,7 +247,6 @@ async fn one_signature_binds_the_removal_and_its_exact_evidence() {
     let received = peer.get(&removal.hash).await.unwrap().unwrap();
     assert_eq!(received.header.extensions.commitment, Some(commitment()));
     assert_eq!(received.header.encode(), removal.header.encode());
-    // Altering the encoded purpose must break the signed header itself.
     let mut bytes = removal.header.encode();
     let purpose = commitment().purpose;
     let offset = bytes
@@ -263,7 +256,6 @@ async fn one_signature_binds_the_removal_and_its_exact_evidence() {
     bytes[offset] ^= 1;
     assert!(Header::<MootGroupExt>::decode(&bytes).is_err());
 
-    // The in-memory extension and the cached signed CBOR may also diverge.
     let mut tampered = removal.clone();
     tampered
         .header

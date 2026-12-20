@@ -1,7 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# SPDX-License-Identifier: MPL-2.0
-"""Executable ownership and stop controls; no network provider is started."""
-
 import hashlib
 import base64
 import io

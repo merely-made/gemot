@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-// Local verification launcher: native site, explicit publication, public cert.
 use gemot_site_host::{LocalServer, Site, SiteFormat};
 fn main() -> Result<(), String> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
@@ -27,7 +20,6 @@ fn main() -> Result<(), String> {
         Site::create_for(root, format)?
     };
     let server = LocalServer::start(site.publication()?, 0)?;
-    // Public certificate only; the ephemeral private key never leaves memory.
     std::fs::write(&args[1], &server.certificate_pem).map_err(|e| e.to_string())?;
     println!("{}", server.url());
     println!("Press Enter to stop serving.");

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use personae::delegation::Issue;
 use std::io::Cursor;
 use std::net::{SocketAddr, TcpListener};
@@ -38,8 +32,6 @@ const SPACE: [u8; 32] = [0x51; 32];
 const MOOT: [u8; 32] = [0x6d; 32];
 const ROOT_GRANT: [u8; 32] = [0x67; 32];
 
-/// Every retained record decrypted and no checkpoint consulted: the
-/// reference a checkpoint-rooted projection must reproduce.
 async fn full_replay<B: Backend + Clone>(
     replica: &ChatReplica<B>,
     authority: &impl CommonsAuthority,
@@ -107,10 +99,6 @@ fn linked_checkpoint_operation(
         .unwrap();
     let body = Body::from_bytes(&encode_cbor(&envelope).unwrap());
     let signing_key = SigningKey::from_bytes(&signing_seed);
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
     let header = Header::builder()
         .body(body.as_bytes())
         .seq_num(seq_num)
@@ -147,10 +135,6 @@ fn event_operation(
         .unwrap();
     let body = Body::from_bytes(&encode_cbor(&envelope).unwrap());
     let signing_key = SigningKey::from_bytes(&signing_seed);
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
     let header = Header::builder()
         .body(body.as_bytes())
         .seq_num(seq_num)
@@ -186,10 +170,6 @@ fn bound_event_operation(
         .unwrap();
     let body = Body::from_bytes(&encode_cbor(&envelope).unwrap());
     let signing_key = SigningKey::from_bytes(&signing_seed);
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
     let header = Header::builder()
         .body(body.as_bytes())
         .seq_num(0)
@@ -210,8 +190,6 @@ fn bound_event_operation(
     }
 }
 
-/// Root a chat write capability in the founder's constitution and delegate
-/// it to `subject`, optionally withdrawing it with a signed revocation.
 fn chat_authority_fixture(
     founder: &InMemoryProvider,
     subject: [u8; 32],
@@ -318,8 +296,6 @@ fn bodies(projection: &ChatProjection) -> Vec<&str> {
         .collect()
 }
 
-/// A and B share one message; then A removes C, rotates and authors
-/// `first` and `second`, which B's handle cannot open yet.
 async fn behind_a_rotation(
     b_backend: MemoryBackend,
 ) -> (
@@ -343,7 +319,6 @@ async fn behind_a_rotation(
     (group, a, b, [first, second])
 }
 
-/// Sign a chosen envelope as a first chat record, bypassing sealing.
 fn signed_envelope(
     space_id: [u8; 32],
     signing_seed: [u8; 32],
@@ -379,7 +354,6 @@ fn message(body: &str, sent_at_ms: u64) -> ChatEvent {
     })
 }
 
-/// The host path with chat as the only lane on the handle.
 async fn host_prune(
     session: &mut stickleback::GroupSession,
     keys: &GroupKeys,
@@ -389,7 +363,6 @@ async fn host_prune(
     crate::pruning::host::apply(session, keys, &[report]).release
 }
 
-/// Stores any chat record unchecked, standing in for an older store.
 struct UncheckedChat;
 
 impl OperationPolicy<ChatExt> for UncheckedChat {
@@ -404,8 +377,6 @@ impl OperationPolicy<ChatExt> for UncheckedChat {
     }
 }
 
-/// Protects a drop under one fixed XChaCha20-Poly1305 key: a random nonce,
-/// then the ciphertext, bound to the codec's associated data.
 struct FixtureProtector([u8; 32]);
 
 const FIXTURE_NONCE_LEN: usize = 24;

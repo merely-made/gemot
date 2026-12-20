@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Checked static artifacts. Exporting starts no listener or publication.
-
 use crate::{Page, Publication, PublishedPageV1, PublishedSnapshotV1, Site, SiteFormat};
 pub use site_model::generate::*;
 use std::{
@@ -45,7 +40,6 @@ pub fn export(artifact: &GeneratedSiteV2, destination: &Path) -> Result<ExportRe
         Ok::<_, String>(())
     })();
     if let Err(error) = result {
-        // Only this call's newly-created export directory is eligible for cleanup.
         let _ = fs::remove_dir_all(&destination);
         return Err(error);
     }
@@ -57,7 +51,6 @@ pub fn export(artifact: &GeneratedSiteV2, destination: &Path) -> Result<ExportRe
     })
 }
 
-/// Load the envelope and compare every exported byte before accepting custody.
 pub fn open_export(directory: &Path) -> Result<GeneratedSiteV2, String> {
     let directory = fs::canonicalize(directory).map_err(|e| e.to_string())?;
     let read = |name: &str, limit: usize| -> Result<Vec<u8>, String> {
@@ -93,7 +86,6 @@ pub struct StaticReply {
     pub bytes: Vec<u8>,
 }
 
-/// Protocol adapters receive an exact map lookup; no URL becomes a file path.
 pub fn reply(
     artifact: &GeneratedSiteV2,
     request_path: &str,
@@ -119,8 +111,6 @@ pub fn reply(
     }))
 }
 
-/// Feed generated native pages to the existing qualified protocol consumer.
-/// Assets stay in V2 custody: native V1 has no asset contract.
 pub fn native_publication(
     artifact: &GeneratedSiteV2,
     protocol: SiteFormat,

@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Standing operation-wire bridge — standing events as signed p2panda operations.
-//!
-//! Mirrors Murm's `Post` ↔ `Operation<CabalExt>` split: a [`StandingEvent`]
-//! (the logical form the [ledger](super::ledger) folds) rides the synced
-//! event-DAG as a signed `Operation<StandingExt>`, so peers replicate the standing
-//! event log over the same space sync substrate murm posts use and each computes the
-//! same projected scores. The moot / space id is the signed addressing extension
-//! (like a `cabal_id`, so an event cannot be replayed into another moot); the
-//! event itself is the CBOR body, bound into the signature via the header's
-//! payload hash. The author signs at its per-author log position
-//! (`seq_num` / `backlink`), exactly as murm posts, so the events form a valid
-//! p2panda log that space sync reconciles.
-
 use identity::Ed25519Keypair;
 use insigne::DerivedKeyAttestation;
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
@@ -30,8 +11,6 @@ use crate::event::{ChainRoot, StandingEvent};
 
 const STANDING_AUTHORED_VERSION: u16 = 1;
 
-/// Versioned Standing body carrying an optional stable-Personae binding.
-/// Legacy bodies containing a bare [`StandingEvent`] still decode.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct StandingAuthored {
     version: u16,
@@ -40,33 +19,23 @@ pub(super) struct StandingAuthored {
     pub(super) author_attestation: Option<DerivedKeyAttestation>,
 }
 
-/// The signed addressing extension on a standing operation: which moot's event-DAG
-/// the event belongs to (like Murm's `cabal_id`). Signed into the header, so
-/// an event cannot be replayed into a different moot.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StandingExt {
-    /// The moot / space this event addresses.
     pub moot_id: [u8; 32],
 }
 
-/// A malformed standing operation.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum WireError {
-    /// The operation carries no body (a standing event is always the body).
     #[error("standing operation has no body")]
     MissingBody,
-    /// The body is not a valid CBOR `StandingEvent`.
     #[error("standing operation body is malformed")]
     Malformed,
-    /// Versioned authored body is not understood by this reader.
     #[error("unsupported authored Standing body version {0}")]
     UnsupportedVersion(u16),
-    /// Personae could not authenticate the operation signer.
     #[error("{0}")]
     WriterBinding(String),
 }
 
-/// Domain-separated salt for one Moot's derived Standing signer.
 pub fn standing_identity_salt(moot_id: [u8; 32]) -> Vec<u8> {
     let mut salt = Vec::with_capacity(63);
     salt.extend_from_slice(b"mere.gemot.standing.writer.v1/");
@@ -74,9 +43,6 @@ pub fn standing_identity_salt(moot_id: [u8; 32]) -> Vec<u8> {
     salt
 }
 
-/// Sign a [`StandingEvent`] into an operation on `moot_id`'s event-DAG at the
-/// author's per-author log position (`seq_num` / `backlink`; `0` / `None` for the
-/// author's first standing event in this moot).
 pub fn to_operation(
     keypair: &Ed25519Keypair,
     moot_id: [u8; 32],
@@ -87,7 +53,6 @@ pub fn to_operation(
     to_operation_seed(keypair.to_seed(), moot_id, event, seq_num, backlink)
 }
 
-/// Provider-neutral form of [`to_operation`].
 pub fn to_operation_seed(
     signing_seed: [u8; 32],
     moot_id: [u8; 32],
@@ -98,8 +63,6 @@ pub fn to_operation_seed(
     seed_operation(signing_seed, moot_id, event, None, seq_num, backlink)
 }
 
-/// Sign a Standing event under a derived key certified by its stable Personae
-/// root. The attestation is part of the signed body.
 pub fn to_operation_seed_with_attestation(
     signing_seed: [u8; 32],
     moot_id: [u8; 32],
@@ -118,8 +81,6 @@ pub fn to_operation_seed_with_attestation(
     )
 }
 
-/// Sign a Standing event as `writer` under its root's attestation, whose key
-/// `sign` reaches wherever it is held (dramatis persona document D92).
 pub fn to_operation_signed(
     writer: [u8; 32],
     sign: impl Fn(&[u8]) -> Result<[u8; 64], String>,
@@ -177,10 +138,6 @@ fn build_operation(
         None => encode_cbor(event).expect("a StandingEvent always CBOR-encodes"),
     };
     let body = Body::from_bytes(&body_bytes);
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
     let header = build(
         Header::builder()
             .body(&body_bytes)
@@ -196,8 +153,6 @@ fn build_operation(
     })
 }
 
-/// Decode the moot id + standing event from an operation. Does *not* check the
-/// signature — call [`verify`] for that.
 pub fn from_operation(op: &Operation<StandingExt>) -> Result<([u8; 32], StandingEvent), WireError> {
     let record = authored_from_operation(op)?;
     Ok((op.header.extensions.moot_id, record.event))
@@ -226,8 +181,6 @@ pub(super) fn authored_from_operation(
     }
 }
 
-/// Resolve this operation's signer to the stable Personae root it represents.
-/// An unattested legacy operation resolves directly to its signing key.
 pub fn stable_author(op: &Operation<StandingExt>) -> Result<ChainRoot, WireError> {
     let record = authored_from_operation(op)?;
     let root = stable_writer_subject(
@@ -239,14 +192,6 @@ pub fn stable_author(op: &Operation<StandingExt>) -> Result<ChainRoot, WireError
     Ok(ChainRoot(root))
 }
 
-/// Verify the signed header and body commitment.
-///
-/// The signature itself is no longer re-checked and no longer can be: p2panda
-/// 0.7.1 verifies it inside `Header::decode` and made `Header::verify`
-/// test-only, so any `Operation` that exists was either decoded (verified) or
-/// built locally by the builder (signed). What stays live here is the rest —
-/// the payload hash and size against the actual body, the log's seq_num and
-/// backlink rules, and the cached digest against the header.
 pub fn verify(operation: &Operation<StandingExt>) -> bool {
     validate_operation(operation).is_ok() && operation.hash == operation.header.hash()
 }
@@ -298,12 +243,6 @@ mod tests {
         let kp = keypair();
         let event = sample_event(ChainRoot([1; 32]));
         let op = to_operation(&kp, MOOT, &event, 0, None);
-        // The moot id is signed, but in-memory tampering no longer shows up:
-        // p2panda 0.7.1 re-encodes a header from the CBOR cache it decoded, so
-        // mutating `extensions` cannot change what was signed. The claim is
-        // therefore tested on the bytes — a different moot id signs to
-        // different header bytes, and corrupting the encoded extension region
-        // (which `encode_header` appends last) makes the header fail to decode.
         let elsewhere = to_operation(&kp, [0xff; 32], &event, 0, None);
         assert_ne!(op.header.encode(), elsewhere.header.encode());
         let mut replayed = op.header.encode();
@@ -325,7 +264,6 @@ mod tests {
         };
         let op1 = to_operation(&kp, MOOT, &e1, 1, Some(*op0.hash.as_bytes()));
 
-        // The chain satisfies p2panda's own validators, so space sync accepts it.
         assert!(validate_header(&op0.header).is_ok());
         assert!(validate_header(&op1.header).is_ok());
         assert!(validate_backlink(&op0.header, &op1.header).is_ok());

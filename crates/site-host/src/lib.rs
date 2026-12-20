@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Knot-owned native files and publication. The server can only see an explicit
-//! immutable snapshot, never the draft filesystem or editor buffer.
 pub mod export;
 #[cfg(feature = "generate")]
 pub mod generate;
@@ -37,7 +29,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-// Shared records keep their original public paths for existing Knot consumers.
 pub use site_model::{
     MAX_ENCODED_SNAPSHOT_BYTES, MAX_PAGE_BYTES, MAX_SITE_BYTES, Page, PublishedPageV1,
     PublishedSnapshotV1, SiteConfig, SiteFormat,
@@ -64,8 +55,6 @@ fn read_bounded(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
 }
 
 impl Site {
-    /// Creation requires a new directory. Existing folders are never populated
-    /// or overwritten implicitly, including after an incomplete earlier create.
     pub fn create(root: &Path) -> Result<Self, String> {
         Self::create_for(root, SiteFormat::Scroll)
     }
@@ -108,8 +97,6 @@ impl Site {
                 })
                 .collect::<String>();
             let body = if format == SiteFormat::Micron {
-                // Guide-qualified Micron headings and ordinary same-node page
-                // links. The source remains literal bytes owned by the site.
                 let micron_links = config
                     .pages
                     .iter()
@@ -170,8 +157,6 @@ impl Site {
         Ok(path)
     }
 
-    /// Caller supplies the document writer's checked atomic replacement seam.
-    /// A failed replacement never advances the accepted metadata baseline.
     pub fn save_config_with(
         &mut self,
         replace: impl FnOnce(&Path, &[u8], &[u8]) -> Result<(), String>,
@@ -190,8 +175,6 @@ impl Site {
         Ok(())
     }
 
-    /// Only saved metadata and saved source enter the snapshot. Unsaved changes
-    /// in this object are excluded just like an editor's unsaved text.
     pub fn publication(&self) -> Result<Publication, String> {
         let saved = Self::open(&self.root)?;
         let mut pages = BTreeMap::new();
@@ -341,8 +324,6 @@ impl Publication {
         self.pages.len()
     }
 
-    /// Strict request envelope around the pinned protocol parser. URL paths are
-    /// looked up in a snapshot map, never appended to a filesystem path.
     pub fn response(&self, line: &str, port: u16) -> Vec<u8> {
         let bad = || b"59 Invalid request\r\n".to_vec();
         if self.format != SiteFormat::Scroll
@@ -386,9 +367,6 @@ impl Publication {
         } else {
             format!(";lang={}", metadata.language)
         };
-        // A snapshot has one declared language per page. Request preferences
-        // do not select variants; retaining that policy is separate from wire
-        // encoding and from a future multilingual content model.
         let optional = |value: &String| (!value.is_empty()).then(|| value.clone());
         scroll_protocol::Reply {
             header: scroll_protocol::Header::Success(scroll_protocol::SuccessHeader {
@@ -405,9 +383,6 @@ impl Publication {
             },
         }
         .encode(scroll_protocol::ResponseLimits {
-            // Authors permit 1024 bytes. Validated UTC timestamps may retain
-            // longer fractional precision; preserve those bytes within the
-            // existing bounded snapshot rather than imposing a new V1 limit.
             max_header_line_bytes: 1024
                 .max(metadata.published.len())
                 .max(metadata.modified.len())

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 pub(super) async fn host_serve_process(root: &Path) -> Result<(), AnyError> {
@@ -167,8 +161,6 @@ pub(super) async fn reader_process(
     fs::create_dir_all(&cache)?;
     let cache_started_empty = fs::read_dir(&cache)?.next().is_none();
     ensure(cache_started_empty, "reader cache was not empty")?;
-    // The reader fetches its own just-started localhost host: pin on first
-    // contact for this process.
     errand::set_trust_store(Arc::new(errand::InMemoryTofu::new()));
     let proof_response = fetch_retry(proof_url).await?;
     ensure(

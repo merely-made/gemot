@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::super::host::{CustodyEpoch, OwnerClock, WorkerAccess, WorkerAuthority};
 use super::*;
 use murm_relay::RelayRequest;
@@ -429,7 +426,6 @@ async fn worker_shutdown_drains_a_stalled_secure_setup() {
 async fn scoped_operator_endpoints_replicate_existing_encrypted_pool_records() {
     use murm_sync::IrohOverlay;
     use transport::{IrohTransport, Transport};
-    // Use this pool's actual key source, not another group's random epoch.
     let (source_pool, source_keys) = fixture().await;
     target(&source_pool).await;
     source_pool

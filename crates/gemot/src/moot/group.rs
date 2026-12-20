@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! P2panda group membership at the Moot authorization seam.
-//!
-//! Signed operations are retained by [`MootGroupStore`] and translated from
-//! Gemot's stable wire grammar into `p2panda-auth` for deterministic
-//! materialization. The module deliberately carries only a data-scheme
-//! group-secret *identifier*: running the p2panda encryption protocol still
-//! belongs to the host which holds device key bundles and the identity
-//! registry.
-
 mod history;
 pub mod store;
 pub mod wire;
@@ -24,11 +9,6 @@ use insigne::DerivedKeyAttestation;
 use p2panda_auth::group::resolver::StrongRemove;
 use p2panda_auth::group::{GroupAction, GroupCrdt, GroupCrdtState};
 use p2panda_auth::traits::Operation;
-// p2panda 0.7 moved these two out of `p2panda-auth`: an actor is now
-// `p2panda_core::Author` (the `IdentityHandle` name is gone), and
-// `OperationId` lives with the operation substrate in `p2panda-core`. Only the
-// import moved; both bounds mean what they meant. 0.7.1 then moved `Author`
-// again, from `identity` to `traits`, where it sits beside `OperationId`.
 use p2panda_auth::{Access, AccessLevel};
 use p2panda_core::traits::{Author, OperationId};
 use p2panda_encryption::data_scheme::GroupSecretId;
@@ -41,11 +21,6 @@ use super::service::{
 };
 use mien::StandingFacts;
 
-/// A local identity wrapper required by p2panda-auth's generic group graph.
-///
-/// Serde rides here because p2panda 0.7's `Author` requires it, where the old
-/// `IdentityHandle` did not: an actor is now something the substrate can put
-/// on the wire itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct MootGroupHandle(pub [u8; 32]);
 
@@ -57,7 +32,6 @@ impl fmt::Display for MootGroupHandle {
 
 impl Author for MootGroupHandle {}
 
-/// A local operation-id wrapper required by p2panda-auth's group graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MootGroupOperationId(pub [u8; 32]);
 
@@ -76,8 +50,6 @@ fn fmt_hex(bytes: &[u8; 32], formatter: &mut fmt::Formatter<'_>) -> fmt::Result 
     Ok(())
 }
 
-/// Stable access vocabulary carried by Gemot membership operations and
-/// snapshots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum MootAccessLevel {
     Pull,
@@ -97,14 +69,12 @@ impl From<&AccessLevel> for MootAccessLevel {
     }
 }
 
-/// One stable Personae root and its resolved Moot access.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MootMember {
     pub member: [u8; 32],
     pub access: MootAccessLevel,
 }
 
-/// Durable membership action grammar owned by Gemot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MootMembershipAction {
     Create {
@@ -127,18 +97,14 @@ pub enum MootMembershipAction {
     },
 }
 
-/// One membership action plus the exact auth frontier its author observed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MootMembershipRecord {
     pub action: MootMembershipAction,
     pub dependencies: Vec<[u8; 32]>,
-    /// Master-signed binding when the operation uses a Moot-derived Personae
-    /// key. An absent attestation means the signer is the stable identity.
     #[serde(default)]
     pub author_attestation: Option<DerivedKeyAttestation>,
 }
 
-/// Plain materialized membership state exposed through the Moot aggregate.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootGroupSnapshot {
     pub group: [u8; 32],
@@ -150,11 +116,6 @@ pub struct MootGroupSnapshot {
     pub rejected_operations: usize,
 }
 
-/// A verified membership action translated out of a signed host operation.
-///
-/// `MootGroup::apply_verified` does not authenticate this value. The caller
-/// must first verify its source `p2panda-core` operation and preserve its
-/// author, operation id, group id, and dependencies exactly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootGroupOperation {
     pub id: MootGroupOperationId,
@@ -192,8 +153,6 @@ type MootGroupCrdt =
     GroupCrdt<MootGroupHandle, MootGroupOperationId, MootGroupOperation, (), MootGroupResolver>;
 type MootGroupState = GroupCrdtState<MootGroupHandle, MootGroupOperationId, MootGroupOperation, ()>;
 
-/// The membership transition which may require the host encryption engine to
-/// advance its group-key epoch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootGroupTransition {
     pub epoch: u64,
@@ -202,9 +161,6 @@ pub struct MootGroupTransition {
     pub auth_heads: Vec<[u8; 32]>,
 }
 
-/// A binding between converged membership and a p2panda data-scheme secret.
-///
-/// This names a secret held by the host. It never exports secret bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct P2pandaGroupKeyEpoch {
     pub group: [u8; 32],
@@ -214,7 +170,6 @@ pub struct P2pandaGroupKeyEpoch {
     pub auth_heads: Vec<[u8; 32]>,
 }
 
-/// Host-secret binding for one revoked delegation scope.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct P2pandaScopeKeyEpoch {
     pub group: [u8; 32],
@@ -237,19 +192,11 @@ pub enum MootGroupError {
     UnrotatedScope,
 }
 
-/// Converged p2panda-auth membership for one Moot group.
-///
-/// An epoch advances whenever the resolved member set changes. Access-level
-/// changes keep the epoch stable, since they change authorization but do not
-/// alter who can decrypt an already-distributed group secret.
 #[derive(Debug)]
 pub struct MootGroup {
     group: MootGroupHandle,
     state: MootGroupState,
-    /// Accepted operations let us restore state after p2panda-auth consumes an
-    /// invalid candidate while attempting validation.
     operations: Vec<MootGroupOperation>,
-    /// Materialized from signed wire records, never inferred from an action.
     commitments: BTreeSet<MootGroupOperationId>,
     epoch: u64,
 }
@@ -273,9 +220,6 @@ impl MootGroup {
         self.epoch
     }
 
-    /// Does this signed change carry evidence accepted by the current fold?
-    /// A retained operation can be pending, rejected or suppressed after
-    /// concurrent manager removal. The caller still checks purpose and digest.
     pub fn accepts_evidence(&self, hash: &[u8; 32]) -> bool {
         self.commitments.contains(&MootGroupOperationId(*hash)) && self.accepts_change(hash)
     }
@@ -312,7 +256,6 @@ impl MootGroup {
         heads
     }
 
-    /// Apply one already-authenticated membership operation.
     pub fn apply_verified(
         &mut self,
         operation: &MootGroupOperation,
@@ -347,7 +290,6 @@ impl MootGroup {
         })
     }
 
-    /// Bind the host's current data-scheme group secret to the resolved epoch.
     pub fn bind_group_secret(
         &self,
         secret_id: GroupSecretId,
@@ -365,9 +307,6 @@ impl MootGroup {
         })
     }
 
-    /// Bind a host-held p2panda data-scheme secret to a delegation revocation
-    /// epoch. Gemot names the required epoch; the host owns secret bytes and
-    /// recipient distribution.
     pub fn bind_scope_secret(
         &self,
         scope: &MootScopeKeyEpoch,

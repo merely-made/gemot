@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::sync::Arc;
 
@@ -193,7 +187,6 @@ async fn a_concurrent_record_after_a_checkpoint_folds_in_full_replay_order() {
     let late = concurrent.author(message("late", 2)).await.unwrap();
     assert!(committed.accept(&late).await.unwrap());
 
-    // The lower key orders first between concurrent records, checkpoint or not.
     let projection = committed.projection().await.unwrap();
     assert_eq!(bodies(&projection), ["late", "committed"]);
     assert_eq!(
@@ -219,7 +212,6 @@ async fn a_version_one_checkpoint_is_refused_by_name() {
     ));
     assert!(replica.latest_checkpoint().await.unwrap().is_none());
 
-    // One already retained is refused by name on read.
     OperationProcessor::new(replica.sync_store(), UncheckedChat)
         .process(&unlinked)
         .await

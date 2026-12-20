@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Native Scroll/TLS through independent publisher and resident processes.
-//! Literal expected bytes do not use the protocol encoder under qualification.
-
 #![cfg(feature = "runtime-acceptance")]
 
 use gemot::moot::constitution::{CapabilityGrant, ConstitutionRules};
@@ -50,8 +41,6 @@ const BOUNDARY_ABSTRACT: &str = "# Metadata abstract 雪\r\n";
 fn boundary_metadata() -> (String, String) {
     let author = "é".repeat(512);
     assert_eq!(author.len(), 1024);
-    // Valid UTC RFC3339 with retained fractional precision beyond the native
-    // protocol encoder's default 4096-byte header cap.
     let published = format!("2026-09-11T12:00:00.{}Z", "0".repeat(5000));
     (author, published)
 }
@@ -92,7 +81,6 @@ fn retention() -> MootRetentionSettings {
     }
 }
 
-/// Kill and reap any fixture child if its command, output or assertions fail.
 struct Process(Child);
 
 impl Process {
@@ -201,7 +189,6 @@ impl Resident {
 
 impl Drop for Resident {
     fn drop(&mut self) {
-        // Release stdout's reader before joining it, including failed assertions.
         if self.process.0.try_wait().ok().flatten().is_none() {
             let _ = self.process.0.kill();
             let _ = self.process.0.wait();
@@ -431,8 +418,6 @@ async fn scroll_publication_reopens_and_revalidates_native_metadata_and_authorit
         .unwrap();
     drop((author_moot, site, author, manager));
     let (first, first_snapshot, records_path, snapshot_path) = publish_cli(root, None, "first");
-    // The publisher has exited. Its editable site path is unavailable while the
-    // independently owned content replica serves and the resident restarts.
     std::fs::rename(
         root.join("authored-site"),
         root.join("offline-authored-site"),
@@ -584,7 +569,6 @@ async fn scroll_publication_reopens_and_revalidates_native_metadata_and_authorit
     site.save_config_with(|path, _, after| std::fs::write(path, after).map_err(|e| e.to_string()))
         .unwrap();
     drop(site);
-    // A changed author directory alone cannot alter the resident's selected bytes.
     assert_eq!(
         fetch(&endpoint, &status, "/", "en").await.0,
         FULL_WIRE.as_bytes()

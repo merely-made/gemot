@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! A derived permitted catalogue. Scroll's broad UDC-inspired digit is a source
-//! claim, not full UDC notation, a capability or a confidential discovery topic.
 use super::{Job, Keeper, KeeperError, Result};
 use crate::moot::workflow::RecordId;
 use crate::moot::{ContributionRef, Moot};
@@ -17,7 +14,6 @@ pub struct CatalogueDocument {
     pub address: String,
     pub title: String,
     pub abstract_text: String,
-    /// Raw Scroll success suffix 0..9; 4 is Scroll's general/unclassified code.
     pub scroll_subject: Option<u8>,
     pub language: Option<String>,
     pub body: String,
@@ -50,8 +46,6 @@ impl CatalogueDocument {
     }
 }
 impl Keeper {
-    /// Rebuild each request from currently permitted, verified copies. The index
-    /// has no authority and is never a serialized cross-audience cache.
     pub async fn search<B: Backend + Clone>(
         &self,
         moot: &Moot<B>,

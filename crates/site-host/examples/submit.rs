@@ -1,5 +1,3 @@
-//! Local interoperability receipt helper. Arguments explicitly authorize one
-//! send of saved bytes; redirects are returned without following them.
 use gemot_site_host::submission::{PreparedSubmission, initialize_submission_trust};
 
 #[tokio::main(flavor = "current_thread")]

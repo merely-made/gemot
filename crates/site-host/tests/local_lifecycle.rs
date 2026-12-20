@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Native Gemini and Spartan lifecycle coverage for the Errand-backed listener.
-
 use gemot_site_host::{LocalServer, LocalServerConfig, Site, SiteFormat};
 use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use std::sync::Arc;
@@ -87,7 +79,6 @@ fn read_tls_to_end(
     let mut bytes = Vec::new();
     match stream.read_to_end(&mut bytes) {
         Ok(_) => bytes,
-        // Errand may close a cancelled connection without a TLS close_notify.
         Err(error)
             if matches!(
                 error.kind(),
@@ -351,8 +342,6 @@ fn spartan_admission_cap_reuses_slot_after_an_incomplete_request_finishes() {
     let server = LocalServer::start_with_config(site.publication().unwrap(), 0, config).unwrap();
     let address = server.address();
 
-    // The first carrier has supplied a complete request line but only part of
-    // its declared body. The handler must retain its sole admission slot.
     let mut first = spartan_socket(address);
     first.write_all(b"localhost / 1\r\n").unwrap();
     first.flush().unwrap();
@@ -396,13 +385,9 @@ fn explicit_stop_closes_listener_and_finishes_an_admitted_spartan_request() {
     let server = LocalServer::start_with_config(snapshot, 0, config).unwrap();
     let address = server.address();
 
-    // Keep one request in flight by declaring one body byte and withholding it.
     let mut client = spartan_socket(address);
     client.write_all(b"localhost / 1\r\n").unwrap();
     client.flush().unwrap();
-    // A second request cannot finish while the first request is still waiting
-    // for its declared body byte. This also confirms the first carrier reached
-    // the admission gate before shutdown begins.
     let mut queued = spartan_socket(address);
     spartan_request(&mut queued, "/");
     let mut probe = [0; 1];
@@ -415,7 +400,6 @@ fn explicit_stop_closes_listener_and_finishes_an_admitted_spartan_request() {
         done_tx.send(result).unwrap();
     });
 
-    // A listener shutdown is observable independently of a scheduler yield.
     let until = Instant::now() + Duration::from_secs(1);
     while !listener_is_closed(address) && Instant::now() < until {
         thread::sleep(Duration::from_millis(10));

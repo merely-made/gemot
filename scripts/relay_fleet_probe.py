@@ -1,7 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# SPDX-License-Identifier: MPL-2.0
-"""Private, bounded router preparation; never opens custody or starts a router."""
-
 import argparse
 import hashlib
 import json
@@ -12,6 +8,8 @@ import shutil
 import socket
 import subprocess
 import sys
+
+CLI_DESCRIPTION = """Private, bounded router preparation; never opens custody or starts a router."""
 
 OWNER = "moot-relay-pools-single-operator"
 
@@ -28,7 +26,6 @@ def machine_token():
 
 
 def router_config(root, port):
-    # Tunnel hop counts are additionally set by the existing Rust session owner.
     return f"""# {OWNER}; private rehearsal only, no transit contribution.
 log = file
 loglevel = warn
@@ -83,12 +80,11 @@ def stage(root, port):
     else:
         with path.open("x", encoding="utf-8", newline="\n") as stream:
             stream.write(expected)
-    # Never install binaries, generate keys, create data, or start a provider.
     return path
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("--role", required=True, choices=["endpoints", "worker-a", "worker-b"])
     parser.add_argument("--sam-port", type=int, required=True)
     parser.add_argument("--runtime", required=True)

@@ -1,24 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Portable native-site manifests and the canonical published snapshot V1.
-
-//!
-//! This is the shared data contract for authoring and resident consumers. It owns
-//! validation, exact bytes and content identity. Hosts supply file access,
-//! publication authority, storage, protocol adapters and execution lifetimes.
-//! V1 field order, native metadata and limits are preserved from Knot.
-
+#![cfg_attr(doctest, doc = include_str!("../tests/doctests.md"))]
 #[cfg(feature = "history")]
 pub mod history;
 
 pub use gemot_address as address;
 pub mod clip;
-/// The edition record types this crate's addresses and clips use, so a consumer
-/// that pins another Stickleback revision names the same types.
 pub use stickleback::edition as editions;
 pub mod remembered;
 pub mod site_log;
@@ -34,10 +19,8 @@ use std::collections::BTreeMap;
 
 pub const MAX_PAGE_BYTES: usize = 1_048_576;
 pub const MAX_SITE_BYTES: usize = 16 * MAX_PAGE_BYTES;
-/// The JSON handoff has its own bounded size, independent of native page bytes.
 pub const MAX_ENCODED_SNAPSHOT_BYTES: usize = 24 * MAX_PAGE_BYTES;
 
-/// Native site profile. Gemini and Spartan both author Gemtext; their effects differ.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SiteFormat {
@@ -49,7 +32,6 @@ pub enum SiteFormat {
 }
 
 impl SiteFormat {
-    /// Whether a plain page filename belongs to this V1 native profile.
     pub fn accepts_page_name(self, name: &str) -> bool {
         page_name(name, self)
     }
@@ -184,22 +166,12 @@ impl SiteConfig {
     }
 }
 
-/// One immutable page in a process-neutral saved-site snapshot.
-///
-/// This deliberately contains bytes read from a completed publication, never a
-/// path into the author's working directory. Consumers can validate and retain
-/// it without gaining authority over the editable site.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublishedPageV1 {
     pub metadata: Page,
     pub source: Vec<u8>,
 }
 
-/// Versioned handoff for an explicit saved publication.
-///
-/// `Publication` is the in-process serving shape. This record is the durable,
-/// process-neutral boundary a resident service may accept after the editor has
-/// selected and completed a saved revision.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishedSnapshotV1 {
@@ -258,7 +230,6 @@ impl PublishedSnapshotV1 {
         Ok(())
     }
 
-    /// Canonical JSON bytes used for transport custody and deterministic identity.
     pub fn encode(&self) -> Result<Vec<u8>, String> {
         self.validate()?;
         let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;

@@ -1,13 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl<B: Backend + Clone> MootStore<B> {
-    /// Current retention settings and constitution-derived authority.
     pub fn retention_policy(&self) -> Option<MootRetentionPolicy> {
         self.retention
             .read()
@@ -15,8 +8,6 @@ impl<B: Backend + Clone> MootStore<B> {
             .clone()
     }
 
-    /// Replace the active retention policy after a governed settings or
-    /// constitution revision. Clones handed to sync share this policy cell.
     pub fn set_retention_policy(&self, policy: Option<MootRetentionPolicy>) {
         *self
             .retention
@@ -118,8 +109,6 @@ impl<B: Backend + Clone> MootStore<B> {
         Ok(operation)
     }
 
-    /// Author under this Moot's derived object key, certified by the stable
-    /// Personae root carried in the signed operation extension.
     pub async fn author_for_identity<P: IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -131,7 +120,6 @@ impl<B: Backend + Clone> MootStore<B> {
         Ok(operation)
     }
 
-    /// Prepare a signed command for domain validation before it is persisted.
     pub async fn prepare_for_identity<P: IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -147,7 +135,6 @@ impl<B: Backend + Clone> MootStore<B> {
             Some(previous) => (previous.header.seq_num + 1, Some(*previous.hash.as_bytes())),
             None => (0, None),
         };
-        // Signed where `identity` keeps the key (dramatis persona document D92).
         let sign = |bytes: &[u8]| {
             identity
                 .sign_derived(&salt, bytes)
@@ -212,9 +199,6 @@ impl<B: Backend + Clone> MootStore<B> {
         Ok(operations)
     }
 
-    /// Export retained Moot operations as a plaintext native drop. This is for
-    /// public data or an explicit local transfer; private Moot export waits for
-    /// a domain privacy selector and injected protector.
     pub async fn export_plain_drop<W: Write>(
         &self,
         moot_id: [u8; 32],
@@ -231,9 +215,6 @@ impl<B: Backend + Clone> MootStore<B> {
         Ok(write_plain_drop(writer, &records, limits).map_err(DropIoError::from)?)
     }
 
-    /// Select retained Moot operation records for an aggregate carrier. The
-    /// caller owns the privacy decision and can then protect the complete
-    /// carrier with its group-key suite.
     pub async fn export_selected_drop_records<S: DropExportSelector<MootExt>>(
         &self,
         moot_id: [u8; 32],
@@ -251,8 +232,6 @@ impl<B: Backend + Clone> MootStore<B> {
         )
     }
 
-    /// Import a verified plaintext/public Moot drop through the same admission
-    /// policy and atomic processor used by authoring and space sync.
     pub async fn import_plain_drop<R: Read>(
         &self,
         moot_id: [u8; 32],
@@ -277,9 +256,6 @@ impl<B: Backend + Clone> MootStore<B> {
         Ok(import_plain_drop(reader, limits, &processor).await?)
     }
 
-    /// Import records already verified by an aggregate carrier. The caller may
-    /// include checkpoint-authority evidence among non-operation records; this
-    /// store advances the checkpoint chain in the same atomic operation batch.
     pub async fn import_drop_records(
         &self,
         moot_id: [u8; 32],

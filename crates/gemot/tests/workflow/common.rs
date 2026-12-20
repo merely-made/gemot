@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 #![allow(dead_code)]
 use gemot::moot::constitution::{CapabilityGrant, ConstitutionRules};
 use gemot::moot::records::fauna_cap;

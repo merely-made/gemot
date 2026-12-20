@@ -1,4 +1,3 @@
-//! Knot owns saved snapshots and the lifetime of this loopback interface.
 use crate::{MAX_PAGE_BYTES, Publication, SiteFormat};
 use retinue::{
     endpoint::{Endpoint, ResourceSession, ResourceTransferConfig},
@@ -62,8 +61,6 @@ async fn serve_connection(
     config: NomadNetServerConfig,
 ) -> std::io::Result<()> {
     session.set_config(config.transfer);
-    // A Resource proof confirms bytes, not the remote application's callback.
-    // Keep the page link available until peer closure or the host's deadline.
     loop {
         let received = session.receive_request().await?;
         let node = Arc::clone(&shared.read().unwrap());

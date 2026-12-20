@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! FLORA: social receipts for federated LoRA rounds.
-//!
-//! This is specifically the FLoRA stacking contract: each participant's `A`
-//! factor is stacked vertically, `B` horizontally, and each participant's
-//! round weight is combined with that adapter's `alpha / rank` and applied to
-//! `B` only. That supports heterogeneous ranks; the global rank
-//! is the exact sum and must fit the signed round budget. Gemot carries only
-//! artifact references and social receipts. Distillery/ESP executes tensors,
-//! Mesh owns jobs and leases, and Eidetic/Muniment stores bytes. Training corpus
-//! data and raw tensor payloads never enter this public lane.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -34,53 +17,35 @@ use super::artifact::ArtifactRef;
 
 const LOG_ID: u64 = 0;
 
-/// Stable id of a social FLORA training round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct FloraRoundId(pub [u8; 32]);
 
-/// One participating contributor, keyed by a public persona or device id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloraParticipant {
-    /// FLoRA rank allocated to this contribution.
     pub rank: u16,
-    /// Round contribution weight. The tensor executor computes
-    /// `weight * source_alpha / source_rank` and applies that value to `B`
-    /// exactly once; it is deliberately not duplicated onto `A`.
     pub weight: FloraWeight,
 }
 
-/// Exact rational round weight. Tensor execution owns its numeric dtype.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloraWeight {
-    /// Positive numerator of the participant's round weight.
     pub numerator: u32,
-    /// Positive denominator of the participant's round weight.
     pub denominator: u32,
 }
 
-/// The only aggregate layout supported by this protocol version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloraStacking;
 
 impl FloraStacking {
-    /// Participants' A factors are vertically concatenated.
     pub const A_VERTICALLY_STACKED: bool = true;
-    /// Participants' B factors are horizontally concatenated.
     pub const B_HORIZONTALLY_STACKED: bool = true;
-    /// Participant scaling is applied exactly once, to B.
     pub const SCALE_B_ONLY: bool = true;
 }
 
-/// Signed social contract for one FLoRA round.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloraRoundSpec {
     pub round: FloraRoundId,
-    /// Exact base-model artifact this adapter targets.
     pub base_model: ArtifactRef,
-    /// Explicit ceiling for the sum of all participant ranks.
     pub rank_budget: u16,
-    /// Keyed by participant identity; each contribution keeps its own rank and
-    /// weight, permitting heterogeneous ranks without compression.
     pub participants: BTreeMap<[u8; 32], FloraParticipant>,
 }
 
@@ -104,8 +69,6 @@ impl FloraRoundSpec {
         Ok(total)
     }
 
-    /// Reject invalid rank declarations rather than silently truncating,
-    /// rebalancing, or compressing an adapter.
     pub fn validate(&self) -> Result<u16, FloraValidationError> {
         if self.rank_budget == 0 {
             return Err(FloraValidationError::ZeroRankBudget);
@@ -142,8 +105,6 @@ pub enum FloraValidationError {
     RankBudgetExceeded { global_rank: u16, budget: u16 },
 }
 
-/// Exact out-of-band references to one participant's LoRA factors and its
-/// optional training receipt. No tensor/corpus bytes appear in this value.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloraContributionReceipt {
     pub round: FloraRoundId,
@@ -153,18 +114,14 @@ pub struct FloraContributionReceipt {
     pub receipt: ArtifactRef,
 }
 
-/// Candidate adapter published for community inspection or later Tulpa adoption.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloraCandidateArtifact {
     pub round: FloraRoundId,
     pub adapter: ArtifactRef,
     pub global_rank: u16,
-    /// This must name the complete signed participant set. A partial set would
-    /// change the FLoRA rank, so it is not silently accepted.
     pub contributors: BTreeSet<[u8; 32]>,
 }
 
-/// One signed FLORA source fact.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FloraEvent {
     RoundProposed {
@@ -179,7 +136,6 @@ pub enum FloraEvent {
         candidate: FloraCandidateArtifact,
         at_ms: u64,
     },
-    /// A social withdrawal of this round. Facts remain available for audit.
     RoundRevoked {
         round: FloraRoundId,
         at_ms: u64,
@@ -204,8 +160,6 @@ pub struct FloraFact {
     pub event: FloraEvent,
 }
 
-/// Projection for one round. Invalid or incompatible facts stay in `facts` but
-/// are excluded from `viable_candidates`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FloraRoundProjection {
     pub spec: FloraRoundSpec,
@@ -302,7 +256,6 @@ impl FloraProjection {
     }
 }
 
-/// Signed Moot address on FLORA operations.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloraExt {
     pub moot_id: [u8; 32],
@@ -457,7 +410,6 @@ impl<B: Backend + Clone> FloraStore<B> {
         Ok(self.store.operation_count().await?)
     }
 
-    /// Whether this store currently contains no FLORA operations.
     pub async fn is_empty(&self) -> Result<bool, FloraStoreError> {
         Ok(self.store.operation_count().await? == 0)
     }

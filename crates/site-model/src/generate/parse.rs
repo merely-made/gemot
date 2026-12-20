@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use gemini_protocol::gemtext::{self, GemLine};
 use scroll_protocol::scrolltext::{self, ScrollLine, SpanKind};

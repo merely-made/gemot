@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The Moot object store over the shared muniment replication processor.
-//!
-//! Ordinary events and retention checkpoints use separate per-author logs.
-//! An authorized prune operation can therefore remove an event prefix while
-//! leaving the signed checkpoint and compact roster snapshot available.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -36,7 +24,6 @@ use super::wire::{
     to_operation_seed, to_operation_signed, to_prune_operation_seed,
 };
 
-/// A Moot store failure.
 #[derive(Debug, thiserror::Error)]
 pub enum MootStoreError {
     #[error("moot store: {0}")]
@@ -53,7 +40,6 @@ pub enum MootStoreError {
     Signing(#[from] SigningRefusal),
 }
 
-/// Latest accepted checkpoint and its signed operation identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredCheckpoint {
     pub operation: [u8; 32],
@@ -178,14 +164,12 @@ fn checkpoint_reject(error: CheckpointError) -> Reject {
     Reject::new(code, error.to_string())
 }
 
-/// Moot operation store, generic over memory or durable redb backends.
 #[derive(Clone)]
 pub struct MootStore<B = MemoryBackend> {
     store: MunimentStore<B, MootExt>,
     retention: Arc<RwLock<Option<MootRetentionPolicy>>>,
 }
 
-/// Durable redb-backed Moot object store.
 pub type MootStoreFile = MootStore<RedbBackend>;
 
 impl MootStore<MemoryBackend> {

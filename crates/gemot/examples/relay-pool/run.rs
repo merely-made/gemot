@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::config::{Config, ms};
 use super::custody::{Receiving, group_keys};
 use gemot::moot::Moot;
@@ -113,8 +110,6 @@ pub fn run(config: Config) -> Result<(), &'static str> {
             let watch=custody.clone();
             let authority=WorkerAuthority::new(pool,config.device,worker_key.public_key().to_bytes(),config.access.clone(),
                 clock.clone(),Arc::new(move ||watch.custody_epoch()),ms(config.availability_ms)).map_err(|_|"worker authority refused")?;
-            // Local readiness only. A directory issuer must probe the public route
-            // independently before signing/publishing a client offer.
             let probe=authority.probe(ms(config.availability_ms)).await.map_err(|_|"local readiness refused")?;
             authority.confirm(&probe,worker_key.sign(&probe.signing_bytes()).to_bytes()).await.map_err(|_|"local readiness refused")?;
             if authority.refresh().await.map_err(|_|"authority refresh refused")?==0 {return Err("no authorized trial access");}
@@ -122,8 +117,6 @@ pub fn run(config: Config) -> Result<(), &'static str> {
                 .map_err(|_|"target refused")?,service_key:t.service_key}))).collect::<Result<Vec<_>,&'static str>>()?;
             let worker=I2pWorker::new(authority.clone(),session.clone(),targets,DeviceBudget::new(config.device_limits.limits())
                 .map_err(|_|"device limits refused")?,config.flow_limits.limits(),config.setup_limits.limits(),custody.clone(),
-                // The outgoing hello signs in custody under Notochord's session signer;
-                // a target admits that leg by BoundChannelApplicationProof (D108).
                 WorkerCarriers {service:worker_key.clone(),outbound},
                 WorkerAdmission {policy:Arc::new(config.local_policy.clone()),ledger:Arc::new(RevocationLedger::default()),
                     identity:SecureIdentityPolicy::MatchCarrierWhenPresent,profile:config.profile.clone(),action:config.action.clone(),

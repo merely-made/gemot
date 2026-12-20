@@ -1,35 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Parking for records sealed to an epoch this member does not hold yet.
-//!
-//! A record that reaches a member before the rotation installing its epoch
-//! would be refused, and its author's later records would then fail for want
-//! of their predecessor. Chat and the encrypted graph instead park a record
-//! whose signature, header and causal metadata validate but whose ciphertext
-//! names an epoch the key handle lacks, and park a same-author successor that
-//! backlinks a parked record. Parked records are not stored, so no lane counts
-//! them as accepted. After the host replaces the key handle, each lane's
-//! `readmit_parked` admits them in causal order through its ordinary
-//! admission; records whose epoch is still unheld stay parked.
-//!
-//! Only an unheld epoch parks. A ciphertext that fails under a held epoch, or
-//! a record addressed to another space, is refused as before. Epoch ids name
-//! no group, so a record addressed here but sealed to another group's epoch
-//! parks like any other until it is evicted.
-//!
-//! Records live under `<lane id>/parking/records/`, one key each naming
-//! arrival, author, log, sequence and size, bounded by count and bytes.
-//! Overflow evicts the oldest and adds to a durable eviction count. A
-//! re-admitted record's insert carries its own unparking write, through
-//! stickleback's `OperationProcessor::process_with_writes`, so the two commit
-//! in one batch and no crash leaves a stored record parked. A record refused
-//! on re-admission, or parked and later admitted live, is unparked on its own
-//! afterwards; neither leaves anything stored to disagree with.
-
 use std::collections::BTreeSet;
 
 use muniment::{Backend, StoreError, WriteOp};
@@ -41,11 +9,9 @@ use stickleback::{
     decode_operation_record, lane_id, operation_record,
 };
 
-/// Bounds on one lane's parked records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParkingLimits {
     pub max_records: usize,
-    /// Encoded records, signed header and ciphertext together.
     pub max_bytes: u64,
 }
 
@@ -58,7 +24,6 @@ impl Default for ParkingLimits {
     }
 }
 
-/// What one lane holds parked, and how many records it has evicted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ParkingStatus {
     pub parked: u64,
@@ -66,25 +31,19 @@ pub struct ParkingStatus {
     pub evicted_total: u64,
 }
 
-/// One `readmit_parked` pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReadmitReport {
-    /// Newly stored by this pass.
     pub admitted: u64,
-    /// Readable or undecodable now, refused by admission, and dropped.
     pub refused: u64,
-    /// Still waiting on an epoch or a predecessor.
     pub still_parked: u64,
     pub evicted_total: u64,
 }
 
-/// What a lane reads from a parked record with one key snapshot.
 pub(crate) struct ParkedHeader {
     pub parents: Vec<[u8; 32]>,
     pub epoch_held: bool,
 }
 
-/// What a lane's ordinary admission did with a readable parked record.
 pub(crate) enum Readmitted {
     Inserted,
     Duplicate,
@@ -106,7 +65,6 @@ impl Slot {
     }
 }
 
-/// One lane's parking area in its replica's backend.
 #[derive(Clone, Debug)]
 pub(crate) struct Parking {
     prefix: String,
@@ -146,7 +104,6 @@ impl Parking {
         Some(Slot { key, ..slot })
     }
 
-    /// Parked slots, oldest first.
     async fn slots<B: Backend>(&self, backend: &B) -> Result<Vec<Slot>, StoreError> {
         let mut slots: Vec<_> = backend
             .list(&self.records())
@@ -185,9 +142,6 @@ impl Parking {
         })
     }
 
-    /// Whether a record past the lane's pre-decryption checks parks: it is
-    /// valid, new, ahead of its author's stored log, and names an unheld
-    /// epoch or backlinks the parked record just before it.
     pub async fn should_park<B: Backend, E: Extensions>(
         &self,
         store: &MunimentStore<B, E>,
@@ -234,9 +188,6 @@ impl Parking {
             .is_some_and(|parked| parked.hash == backlink))
     }
 
-    /// Park one record, evicting the oldest past the bounds. `true` also when
-    /// this record is already parked; `false` when another record holds its
-    /// slot or it alone exceeds the byte bound.
     pub async fn park<B: Backend, E: Extensions>(
         &self,
         backend: &B,
@@ -291,13 +242,6 @@ impl Parking {
         Ok(true)
     }
 
-    /// Re-admit parked records in causal order. `header` reads a record with
-    /// the caller's key snapshot, `None` when a pre-decryption check now
-    /// fails; `admit` runs the lane's ordinary admission with that snapshot,
-    /// committing the writes it is handed -- this record's unparking -- in the
-    /// same batch as the insert. A record stays parked while its epoch is
-    /// unheld or its predecessor is not stored, and is unparked once admitted,
-    /// found stored, or refused.
     pub async fn readmit<B, E, Error>(
         &self,
         store: &MunimentStore<B, E>,
@@ -318,7 +262,6 @@ impl Parking {
             let operation = self.load::<B, E>(backend, &slot).await?;
             match operation.and_then(|operation| Some((header(&operation)?, operation))) {
                 Some((header, operation)) if fresh => parked.push((slot, header, operation)),
-                // A second record in one slot is a lost race; keep the first.
                 Some(_) => backend.delete(&slot.key).await?,
                 None => {
                     report.refused += 1;
@@ -327,8 +270,6 @@ impl Parking {
             }
         }
 
-        // Dependencies outside the parked set are stored or absent, so the
-        // projection over the set alone orders every record.
         let ids: BTreeSet<[u8; 32]> = parked
             .iter()
             .map(|(_, _, operation)| *operation.hash.as_bytes())
@@ -366,7 +307,6 @@ impl Parking {
                     key: slot.key.clone(),
                 }];
                 match admit(operation, &unpark).await? {
-                    // The insert committed the unparking write with it.
                     Readmitted::Inserted => {
                         report.admitted += 1;
                         continue;

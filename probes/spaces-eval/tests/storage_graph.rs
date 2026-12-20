@@ -1,8 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-
-//! The map-backed store and the family group code both support builds without
-//! SQLite. Check the features Cargo actually enables for the standalone probe.
-
 #[test]
 fn c6_map_store_and_family_group_code_build_without_sqlite() {
     let output = std::process::Command::new(env!("CARGO"))

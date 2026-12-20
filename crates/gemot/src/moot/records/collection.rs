@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Causal, contribution-preserving collection history inside one Moot.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use p2panda_core::Hash;
@@ -26,14 +18,12 @@ pub struct CollectionRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ContributionRef {
     pub moot_id: [u8; 32],
-    /// The original signed `Shared` operation, not its payload manifest.
     pub share: [u8; 32],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollectionVersion {
     pub collection: CollectionRef,
-    /// Sorted causal heads represented by this version.
     pub frontier: Vec<[u8; 32]>,
     pub membership_commitment: [u8; 32],
 }
@@ -57,7 +47,6 @@ impl CollectionVersion {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollectionFork {
     pub parent: CollectionVersion,
-    /// Materialized references allow the child root to survive source-log pruning.
     pub selected: Vec<ContributionRef>,
     pub seed_commitment: [u8; 32],
 }
@@ -99,7 +88,6 @@ pub enum CollectionEvent {
     },
     Changed {
         collection: CollectionRef,
-        /// Exact heads observed by the author.
         parents: Vec<[u8; 32]>,
         change: CollectionChange,
         at_ms: u64,
@@ -180,7 +168,6 @@ pub(crate) fn canonical_members(mut selected: Vec<ContributionRef>) -> Vec<Contr
 }
 
 impl MootRoster {
-    /// Resolve an effective same-Moot collection while retaining every raw fact.
     pub fn authorized_collection(
         &self,
         moot_id: [u8; 32],

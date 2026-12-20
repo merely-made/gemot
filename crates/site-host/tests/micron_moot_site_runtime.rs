@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Native Retinue-to-Retinue process qualification. The optional
-//! TURNSTONE_MICRON_RECEIVING_TEST_EXE hook additionally qualifies Turnstone's
-//! product receiving/controller path against this governed host. It does not
-//! qualify headed interaction, Python/Go readers, public interfaces or radio.
-
 #![cfg(all(feature = "runtime-acceptance", feature = "retinue"))]
 
 use gemot::moot::constitution::{CapabilityGrant, ConstitutionRules};
@@ -46,8 +35,6 @@ const SOURCE: &[u8] = "> Café 雪\r\nSaved `!source`!\r\n`[About`:/page/about.m
 const NEXT_SOURCE: &[u8] = "> Replacement 雪\r\nExactly saved, λ.\r\n".as_bytes();
 
 fn large_source() -> Vec<u8> {
-    // V1 accepts UTF-8 source. Exercise opaque native binary/Resource transport
-    // with valid UTF-8, NUL and CRLF, without broadening that model contract.
     let mut bytes = "CRLF\r\nNUL\0Unicode 雪\r\n".as_bytes().to_vec();
     let mut state = 0x1234_5678u32;
     while bytes.len() < 128 * 1024 {
@@ -77,7 +64,6 @@ fn retention() -> MootRetentionSettings {
     }
 }
 
-/// Every fixture child is bounded, killed and reaped even after an assertion.
 struct Process(Child);
 
 impl Process {
@@ -107,8 +93,6 @@ impl Drop for Process {
     }
 }
 
-/// The optional browser test runs while this fixture owns the resident. Its
-/// output is read concurrently and capped so a full pipe cannot deadlock wait.
 struct BrowserProbe {
     process: Process,
     reader: Option<std::thread::JoinHandle<std::io::Result<Vec<u8>>>>,
@@ -484,9 +468,6 @@ async fn micron_publication_reopens_and_revalidates_each_request_on_one_link() {
         assert_eq!(std::fs::read(&snapshot_path).unwrap(), frozen_v1);
         assert!(!root.join("authored-site").exists());
         drop(session);
-        // Dropping the native link queues its final proof/LINKCLOSE. Drain it
-        // within the already-selected grace before handing this resident to
-        // the browser; abrupt close can leave a host admission slot occupied.
         client
             .shutdown(Duration::from_millis(policy["shutdown_grace_ms"].as_u64().unwrap()))
             .await;
@@ -501,7 +482,6 @@ async fn micron_publication_reopens_and_revalidates_each_request_on_one_link() {
         assert_eq!(reopened_public, public_identity);
         let link = session.link_id();
         assert_eq!(page(&mut session, b"/page/index.mu").await, SOURCE);
-        // Both native nil and empty binary values are inert reads.
         assert_eq!(raw_request(&mut session, &Request::new(b"/page/index.mu", vec![], 0.0).pack()).await, SOURCE);
         for path in [b"/index.mu".as_slice(), b"/page/", b"/", b"/page/missing.mu", b"/page/unlisted.mu", b"/file/index.mu"] {
             assert!(page(&mut session, path).await.is_empty());
@@ -560,16 +540,11 @@ async fn micron_publication_reopens_and_revalidates_each_request_on_one_link() {
         assert_eq!(std::fs::read(root.join("offline-authored-site/index.mu")).unwrap(), NEXT_SOURCE);
         let rejected = resident.send(json!({"command":"configure_nomadnet","binding":binding,"policy":policy}));
         assert_eq!(rejected["ok"], false, "Running bindings cannot be replaced");
-        // This admitted and proven link now stalls waiting for its next request.
-        // Shutdown must cancel and join that work before returning and exiting.
         let final_shutdown = resident.finish();
         assert!(final_shutdown["cancelled"].as_u64().unwrap() > 0);
         assert!(final_shutdown["joined"].as_u64().unwrap() >= 1);
         assert!(std::net::TcpStream::connect(address).is_err());
         let stopped_request = tokio::time::timeout(Duration::from_secs(5), session.request(&Request::new(b"/page/index.mu", vec![], 0.0))).await;
-        // A native client may retain its route until its own request deadline.
-        // Process join and listener closure above prove physical host shutdown;
-        // the old link must yield no successful response inside this bound.
         assert!(!matches!(stopped_request, Ok(Ok(_))));
         drop(session);
         client.close();

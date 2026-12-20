@@ -1,10 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-
-//! R25 criteria exercised on the family's current code: Gemot's `MootGroup`
-//! (p2panda-auth `GroupCrdt` with `StrongRemove`) and Stickleback's
-//! `GroupSession`, `GroupKeyLane` and `DataKeyring` (p2panda-encryption data
-//! scheme). The same scenarios run on p2panda-spaces in `spaces_side.rs`.
-
 use std::collections::BTreeSet;
 
 use gemot::moot::group::{
@@ -52,12 +45,6 @@ fn roots(group: &MootGroup) -> Vec<u8> {
         .collect()
 }
 
-// ~~~ 1. concurrent add and remove ~~~
-
-/// The same scenario as spaces' `c1`: 1 removes 2 while 2 concurrently adds 3.
-/// MootGroup runs the same CRDT and resolver, so membership and auth heads converge
-/// in both delivery orders. Its `epoch` does not: it counts membership changes seen
-/// locally, so the two replicas hold the same members under different epoch numbers.
 #[test]
 fn c1_gemot_concurrent_remove_converges_but_epoch_numbers_do_not() {
     let create = op(
@@ -99,19 +86,11 @@ fn c1_gemot_concurrent_remove_converges_but_epoch_numbers_do_not() {
         3,
         "epoch is a local count, not a convergent value"
     );
-    // The binding Gemot hands the host therefore has to carry the auth heads.
     let a = removed_first.bind_group_secret(id(77)).unwrap();
     let b = added_first.bind_group_secret(id(77)).unwrap();
     assert_eq!((a.members, a.auth_heads), (b.members, b.auth_heads));
 }
 
-// ~~~ 2. nested devices ~~~
-
-/// MootGroup is one group of Personae roots. A sub-group's operations are refused as
-/// another group; a group can be a member by id, but its own membership is not held
-/// in this state. Devices are resolved one level down, in Stickleback's session: a
-/// root may own several recipients (device prekeys), and the member among them is
-/// the live one.
 #[test]
 fn c2_gemot_holds_no_nested_group_state_devices_live_in_the_session() {
     let create = op(
@@ -154,7 +133,6 @@ fn c2_gemot_holds_no_nested_group_state_devices_live_in_the_session() {
         "the sub-group's members are not materialised"
     );
 
-    // Stickleback side: one root, two device recipients; the member one resolves.
     let session_group = GroupSessionId([0x49; 32]);
     let alice_identity = InMemoryProvider::from_seed([0xa1; 32]);
     let bob_identity = InMemoryProvider::from_seed([0xb2; 32]);
@@ -178,8 +156,6 @@ fn c2_gemot_holds_no_nested_group_state_devices_live_in_the_session() {
         "two live devices for one root is ambiguous to the session; the caller decides"
     );
 }
-
-// ~~~ 3 to 5. rotation, offline revoked peers, cold reopen (session level) ~~~
 
 struct Trio {
     prekeys: Vec<GroupPrekeyBundle>,
@@ -235,8 +211,6 @@ fn apply(session: &mut GroupSession, from: &GroupSession, dispatch: &GroupSessio
         .unwrap();
 }
 
-/// Removing bob and rotating reaches carol and not bob; carol still reads what
-/// predates the removal, bob does not read what follows. (Spaces' `c3`.)
 #[test]
 fn c3_session_rotation_after_removal_excludes_the_removed_member() {
     let Trio {
@@ -274,8 +248,6 @@ fn c3_session_rotation_after_removal_excludes_the_removed_member() {
     assert_eq!(bob.open(&before).unwrap(), b"before removal");
 }
 
-/// Bob is offline for the removal and the rotation, then catches up in order: he
-/// learns he is out and installs no new epoch. (Spaces' `c4`.)
 #[test]
 fn c4_session_offline_revoked_peer_catches_up_without_new_epochs() {
     let Trio {
@@ -306,8 +278,6 @@ fn c4_session_offline_revoked_peer_catches_up_without_new_epochs() {
     assert!(bob.open(&after).is_err());
 }
 
-/// The session persists to bytes and reopens with its epochs, membership and keys;
-/// the reopened member opens what was sealed before and after. (Spaces' `c5`.)
 #[test]
 fn c5_session_cold_reopen_keeps_epochs_and_membership() {
     let Trio {
@@ -330,11 +300,6 @@ fn c5_session_cold_reopen_keeps_epochs_and_membership() {
     drop(bob);
 }
 
-// ~~~ 6. Muniment storage without SQLite ~~~
-
-/// The durable half runs on Muniment: a group-key lane over a Muniment backend
-/// authors a welcome and a removal that another member's lane accepts and applies.
-/// Nothing here links SQLite (see `storage_graph.rs`).
 #[test]
 fn c6_group_key_lane_runs_on_muniment() {
     let a_identity = InMemoryProvider::from_seed([0xa1; 32]);
@@ -364,11 +329,6 @@ fn c6_group_key_lane_runs_on_muniment() {
     assert_eq!(b.current_epoch(), a.current_epoch());
 }
 
-// ~~~ 7. durable data versus forward secrecy ~~~
-
-/// Stickleback's session is the data scheme: a member added later is welcomed with
-/// every retained epoch and reads earlier data. The forward-secure profile was
-/// removed from stickleback on 2026-11-14 with its message scheme.
 #[test]
 fn c7_session_late_member_reads_earlier_data() {
     let Trio {

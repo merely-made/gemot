@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use gemot::moot::workflow::discovery::*;
 pub(super) async fn hint(

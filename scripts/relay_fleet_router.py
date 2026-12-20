@@ -1,7 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# SPDX-License-Identifier: MPL-2.0
-"""Own one private router child; stop on EOF, lost heartbeat, deadline or disk cap."""
-
 import hashlib
 import base64
 import json
@@ -24,7 +20,7 @@ def retained_bytes(root):
             if path.is_file() and not path.is_symlink():
                 total += path.stat().st_size
         except FileNotFoundError:
-            pass  # The owned router may prune a netDb file while it is sampled.
+            pass
     return total
 
 
@@ -45,7 +41,6 @@ def verified(request):
         raise ValueError("provider bounds refused")
     if not retained_bytes(root) < request["max_runtime_bytes"] <= 40_000_000:
         raise ValueError("provider disk bound refused")
-    # Refuse to attach to or replace an unowned listener.
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", request["sam_port"]))
     return root, binary, config
@@ -64,14 +59,13 @@ def stop(child):
 def serve(request, control, emit):
     root, binary, config = verified(request)
     run = root / request["run_id"]
-    run.mkdir(mode=0o700)  # A previous receipt/runtime is never overwritten.
+    run.mkdir(mode=0o700)
     (run / "owner.txt").write_text(OWNER + "\n", encoding="utf-8")
     text = config.read_text(encoding="utf-8")
     old_log = "logfile = " + root.as_posix() + "/router.log"
     if text.count(old_log) != 1:
         raise ValueError("staged logfile binding differs")
     text = text.replace(old_log, "logfile = " + run.as_posix() + "/router.log")
-    # Pin the bounded, loopback-only config before the child exists.
     for setting in ["notransit = true", "published = false", "address = 127.0.0.1",
                     "port = " + str(request["sam_port"]), "verify = true"]:
         if setting not in text:
@@ -79,7 +73,6 @@ def serve(request, control, emit):
     run_config = run / "i2pd.conf"
     with run_config.open("x", encoding="utf-8", newline="\n") as output:
         output.write(text)
-    # These are the reviewed provider's public trust certificates, never keys.
     certificates = request["public_certificates"]
     if not isinstance(certificates, dict) or not 1 <= len(certificates) <= 128:
         raise ValueError("bounded public reseed certificate bundle required")

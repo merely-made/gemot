@@ -1,15 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use serde::{Deserialize, Serialize};
 
-/// A moot's stable identity: the community key.
-///
-/// The bytes remain opaque to the domain model. Protocol adapters decide how
-/// a founding declaration or public key yields them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MootId(pub [u8; 32]);
 

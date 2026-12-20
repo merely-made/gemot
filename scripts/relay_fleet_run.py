@@ -1,7 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# SPDX-License-Identifier: MPL-2.0
-"""Run the prepared router-only rehearsal, with owned children and compact receipts."""
-
 import argparse
 import base64
 from collections import deque
@@ -21,6 +17,8 @@ import time
 
 import relay_fleet
 from relay_fleet_router import retained_bytes
+
+CLI_DESCRIPTION = """Run the prepared router-only rehearsal, with owned children and compact receipts."""
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -124,7 +122,7 @@ def certificates(data):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--report", type=Path, required=True)
@@ -138,7 +136,7 @@ def main():
     environment.update(data["cargo_environment"])
     environment["CARGO_BUILD_JOBS"] = "1"
     environment.update(relay_fleet.instructions(hosts)["environment"])
-    binary = compile_test(environment)  # No providers exist if compilation fails.
+    binary = compile_test(environment)
     print("REHEARSAL binary-ready", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         records = list(pool.map(lambda host: relay_fleet.probe(host, True), hosts))
@@ -155,7 +153,6 @@ def main():
     for host in hosts:
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", host["forward_port"]))
-    # Install helpers before any child exists; a staging failure leaves no routers.
     commands = [helper(host, record) for host, record in zip(hosts, records)]
     events, controls, forwards = queue.Queue(), {}, []
     readers = []
@@ -271,7 +268,7 @@ def main():
             try:
                 child.wait(timeout=15)
             except subprocess.TimeoutExpired:
-                terminate(child)  # EOF/heartbeat supervisor remains an independent stop guard.
+                terminate(child)
         done.set()
         for child in forwards:
             terminate(child)

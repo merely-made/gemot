@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl<B: Backend + Clone> Moot<B> {
@@ -58,8 +52,6 @@ impl<B: Backend + Clone> Moot<B> {
         .await
     }
 
-    /// Share under this Moot's derived Personae key while retaining the
-    /// stable root as the fauna attribution and authorization subject.
     pub async fn share_for_identity<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -86,8 +78,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Author a contribution only after current community membership and
-    /// capability authority allow this stable Personae root to write fauna.
     pub async fn share_authorized_for_identity<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -111,11 +101,6 @@ impl<B: Backend + Clone> Moot<B> {
         }
     }
 
-    /// Withdraw one of this stable identity's own shared contributions.
-    ///
-    /// The target must already be a retained `Shared` operation authored by
-    /// this identity. The command deliberately has no seed-only counterpart:
-    /// stable-root binding is required before a withdrawal can be authored.
     pub async fn withdraw_share_for_identity<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -150,8 +135,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Resolve a collection through current membership, typed capability, and
-    /// contribution authority. Raw history remains in the object roster.
     pub async fn authorized_collection(
         &self,
         collection_id: CollectionId,
@@ -178,7 +161,6 @@ impl<B: Backend + Clone> Moot<B> {
             .authorized_collection(self.moot_id.0, collection_id, &authority))
     }
 
-    /// Mint a same-Moot collection root under a stable Personae identity.
     pub async fn declare_collection_for_identity<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -234,7 +216,6 @@ impl<B: Backend + Clone> Moot<B> {
         .await
     }
 
-    /// Apply one membership decision against the exact observed collection heads.
     pub async fn set_collection_membership_for_identity<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -332,7 +313,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Author a membership change directly under a stable identity key.
     pub async fn update_membership(
         &self,
         actor_seed: [u8; 32],
@@ -347,8 +327,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Author a membership change under a Moot-derived key certified by the
-    /// stable Personae root.
     pub async fn update_membership_for_identity<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -366,12 +344,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Sign a reviewed external loss of authority with the Gemot manager's
-    /// group key. Return the membership receipt for normal outbound carriage.
-    ///
-    /// # Errors
-    ///
-    /// Propagates governance, membership validation, signing and storage errors.
     pub async fn approve_membership_commitment<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -386,9 +358,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Record one Standing fact through the same aggregate command surface.
-    /// The receipt can be resolved with [`outbound`](Self::outbound) and
-    /// published by the host on its Standing space sync handle.
     pub async fn record_standing(
         &self,
         actor_seed: [u8; 32],
@@ -406,8 +375,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Record one Standing fact under a Moot-scoped derived key certified by
-    /// the stable Personae root named in the event.
     pub async fn record_standing_for_identity<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -425,8 +392,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Record a stable-root Standing assertion only after current community
-    /// membership and the caller-selected typed capability allow it.
     pub async fn record_standing_authorized_for_identity<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -445,9 +410,6 @@ impl<B: Backend + Clone> Moot<B> {
         }
     }
 
-    /// Retain one Tulpa proposal or endorsement. Recognition remains a
-    /// projection over the proposal's frozen electorate, so recording this fact
-    /// never grants its author a separate governance power.
     pub async fn record_tulpa(
         &self,
         actor_seed: [u8; 32],
@@ -465,8 +427,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Retain a FLORA round specification, contribution receipt, or candidate
-    /// artifact reference. The operation contains no training or tensor bytes.
     pub async fn record_flora(
         &self,
         actor_seed: [u8; 32],
@@ -484,24 +444,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// The moot's commons **as converged authority sees it**: fauna entries
-    /// whose sharer is admitted by the current constitutional policy, is a
-    /// current Write member, and holds the typed `moot/fauna` capability at
-    /// `at_ms`.
-    ///
-    /// Today `MootPolicy::admit` accepts a `Shared` event on wire grammar and
-    /// moot address alone, so the raw
-    /// [`roster.fauna`](super::super::MootRoster::fauna) is *everything anyone put
-    /// there*. This is the authorized view over it, evaluated at read for the
-    /// reason recorded on
-    /// [`MootRoster::authorized_fauna`](super::super::MootRoster::authorized_fauna):
-    /// authority converges separately from the operations it authorizes, so
-    /// refusing at admission would discard operations that become authorized
-    /// a moment later.
-    ///
-    /// Both views are deliberately available. Which one a surface shows is a
-    /// product call — the unfiltered record lets a UI show an unauthorized
-    /// contribution as *pending* rather than making it vanish.
     pub async fn authorized_fauna(&self, at_ms: u64) -> Result<Vec<FaunaEntry>, MootError> {
         let rules = self.governance.snapshot().await?.rules;
         let delegations = self.delegations.delegations(&rules).await?;

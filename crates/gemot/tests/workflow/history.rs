@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use identity::IdentityProvider;
 use servitor::{AuthorityProvider, Cap, Mode, Subject};
@@ -60,8 +59,6 @@ async fn workflow_survives_governed_checkpoint_prune_and_out_of_order_replay() {
     let before = moot.work_view(WORK, 22).await.unwrap();
     let checkpoint = objects.build_checkpoint(ID.0, 23).await.unwrap();
     assert_eq!(checkpoint.snapshot.roster.workflow, ordered.workflow);
-    // Even the governed checkpoint signer cannot impersonate a worker by
-    // changing compacted fields while retaining somebody else's signed proof.
     let mut forged_snapshot = checkpoint.snapshot.clone();
     forged_snapshot.roster.workflow[0].by = root(&person(11));
     let forged = RetentionCheckpoint::new(
@@ -229,7 +226,6 @@ async fn optional_standing_consumes_accepted_work_and_duplicate_fulfillment_rewa
         .await
         .unwrap()
         .score(&by, 22);
-    // The host explicitly consumes the accepted-work receipt through Standing.
     for at_ms in [23, 24] {
         moot.record_standing_for_identity(
             &worker,

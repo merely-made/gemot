@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
 #![cfg(feature = "publication")]
 
 use gemot::moot::constitution::{CapabilityGrant, ConstitutionRules};
@@ -160,8 +155,6 @@ async fn verify(
     .await
 }
 
-// The child receives only the public trust anchor and B's evidence files. It
-// constructs no author identity, has no membership, and uses no provider store.
 #[test]
 #[ignore = "subprocess entry point; invoked with isolated public evidence"]
 fn cold_reader_child() {
@@ -200,8 +193,6 @@ fn cold_process_verifies_all_native_profiles_reexported_by_b_after_a_is_gone() {
             b.import_plain_drop(history.as_slice(), DropLimits::default())
                 .await
                 .unwrap();
-            // B needs neither the author key nor its content store to re-serve
-            // public history and the complete canonical snapshot it received.
             let b_snapshot = bytes.to_vec();
             drop(a);
             let b_history = export(&b).await;
@@ -283,7 +274,6 @@ fn rewrite_drop(history: &[u8], change: impl FnOnce(&mut Vec<DropRecord>)) -> Ve
     let (_, mut records) = read_plain_drop(history, DropLimits::default()).unwrap();
     change(&mut records);
     let mut rewritten = Vec::new();
-    // Recompute carrier integrity so rejection exercises authority admission.
     write_plain_drop(&mut rewritten, &records, DropLimits::default()).unwrap();
     rewritten
 }
@@ -312,8 +302,6 @@ fn missing_authority_and_forged_records_refuse_even_with_valid_carrier_integrity
                     _ => None,
                 })
                 .unwrap();
-            // Last byte belongs to signed header data; a valid carrier cannot
-            // make a modified signed operation authoritative.
             let last = header.len() - 1;
             header[last] ^= 1;
         });
@@ -361,7 +349,6 @@ fn ambiguity_withdrawal_and_older_valid_history_have_distinct_results() {
                 .await
                 .is_err()
         );
-        // An isolated older valid set cannot prove the absence of later state.
         let old = verify(&a.trust, &old_history, FIXTURES[0]).await.unwrap();
         assert_eq!(old.scope, EvidenceScope::SuppliedHistoryOnly);
         assert_eq!(old.site.selection, first);
@@ -487,10 +474,8 @@ fn a_governed_address_names_the_trust_and_resolves_to_p10_verification() {
         assert_eq!((&trust, page), (&a.trust, "index.gmi"));
         let verified = verify(&trust, &history, FIXTURES[0]).await.unwrap();
         assert_eq!(verified.scope, EvidenceScope::SuppliedHistoryOnly);
-        // The founder is the reader's, not the address's: a wrong one refuses.
         let (other, _) = ReaderTrust::for_address(&address, [99; 32]).unwrap();
         assert!(verify(&other, &history, FIXTURES[0]).await.is_err());
-        // A log-key address is not governed.
         let log: gemot_site::address::KnotAddress =
             format!("knot://{}/index.gmi", hex(&MOOT)).parse().unwrap();
         assert!(ReaderTrust::for_address(&log, a.trust.founder).is_err());

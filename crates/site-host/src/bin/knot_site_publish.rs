@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Explicit saved-file publisher. Identity seed input is 32 binary bytes on
-//! stdin; neither configuration, output nor command arguments contain it.
-
 use gemot::moot::{
     AvailabilityPolicy, CollectionId, ContributionRef, ErasurePolicy, MootFile, MootId,
     MootRetentionSettings, PolicyRevision,
@@ -57,8 +48,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Unsupported publication target version".into());
     }
     let site = Site::open(std::path::Path::new(&args[0]))?;
-    // Reserve new handoff files before authoring; existing source or evidence
-    // files are never overwritten. Failed attempts remain available to inspect.
     let mut records = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

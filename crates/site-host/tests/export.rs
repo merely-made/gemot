@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use gemot_site_host::{Site, SiteFormat, export::export_micron_snapshot};
 use std::fs;
 
@@ -26,7 +20,6 @@ fn exports_canonical_snapshot_and_exact_saved_page_bytes_to_static_layout() {
 
     assert_eq!(receipt.page_count, snapshot.pages.len());
     assert_eq!(receipt.snapshot_digest, expected_digest);
-    // Windows canonicalization may add the extended-length path prefix.
     assert_eq!(
         fs::canonicalize(&receipt.output_dir).unwrap(),
         fs::canonicalize(&output).unwrap()
@@ -140,7 +133,6 @@ fn exported_files_have_no_execute_permissions() {
 fn export_accepts_plain_and_extended_length_destinations() {
     let temp = tempfile::tempdir().unwrap();
     let snapshot = saved_micron_snapshot(temp.path());
-    // The extended-length (verbatim) form used to fail on its bare drive prefix.
     let canonical = fs::canonicalize(temp.path()).unwrap();
     let verbatim = canonical.join("verbatim-handoff");
     export_micron_snapshot(&snapshot, &verbatim).unwrap();
@@ -161,7 +153,6 @@ fn export_refuses_a_symlinked_parent_component() {
     std::os::unix::fs::symlink(&actual, &alias).unwrap();
     #[cfg(windows)]
     if std::os::windows::fs::symlink_dir(&actual, &alias).is_err() {
-        // Symlinks need a privilege; a junction is a reparse point without one.
         let made = std::process::Command::new("cmd")
             .args(["/C", "mklink", "/J"])
             .arg(&alias)

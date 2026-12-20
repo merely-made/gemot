@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::event::Scope;
 
@@ -39,7 +33,6 @@ fn fulfilment_raises_score() {
             },
         ],
     );
-    // Fulfilled before lapse: +reward, and no lapse penalty ever after.
     assert_eq!(ledger.score(&a, 10_000), 10);
     assert!(
         ledger.lapsed(10_000).is_empty(),
@@ -52,9 +45,7 @@ fn silent_commitment_lapses_after_cadence() {
     let a = root(1);
     let c = cid(1);
     let ledger = Ledger::from_events(StandingConfig::default(), &[made(a, c, 100, 0)]);
-    // Within cadence: not yet lapsed.
     assert_eq!(ledger.score(&a, 100), 0);
-    // Past cadence with no heartbeat: the stick.
     assert_eq!(ledger.score(&a, 101), -20);
     assert_eq!(ledger.lapsed(101), vec![(c, a)]);
 }
@@ -75,11 +66,8 @@ fn heartbeats_keep_it_alive_then_lapse_and_revive() {
         commitment: c,
         at_ms: 160,
     });
-    // Alive shortly after the last heartbeat.
     assert_eq!(ledger.score(&a, 200), 0);
-    // Goes silent: lapsed well past the last heartbeat + cadence.
     assert_eq!(ledger.score(&a, 400), -20);
-    // Revive: a fresh heartbeat un-lapses it as of a later-but-close clock.
     ledger.apply(&StandingEvent::Heartbeat {
         by: a,
         commitment: c,
@@ -97,7 +85,6 @@ fn clean_handoff_moves_the_liability_not_a_penalty() {
     let a = root(1);
     let b = root(2);
     let c = cid(1);
-    // A pledges, hands off to B cleanly, then B ghosts it.
     let ledger = Ledger::from_events(
         StandingConfig::default(),
         &[
@@ -110,7 +97,6 @@ fn clean_handoff_moves_the_liability_not_a_penalty() {
             },
         ],
     );
-    // After the handoff window, the lapse falls on B (current owner), not A.
     assert_eq!(ledger.score(&a, 1_000), 0, "A walked away clean");
     assert_eq!(ledger.score(&b, 1_000), -20, "B owns the commitment now");
     assert_eq!(ledger.lapsed(1_000), vec![(c, b)]);
@@ -155,7 +141,6 @@ fn only_the_owner_can_heartbeat_or_fulfil() {
         StandingConfig::default(),
         &[
             made(a, c, 100, 0),
-            // A stranger's heartbeat + fulfilment must not count.
             StandingEvent::Heartbeat {
                 by: stranger,
                 commitment: c,
@@ -168,8 +153,6 @@ fn only_the_owner_can_heartbeat_or_fulfil() {
             },
         ],
     );
-    // Still lapses (the stranger's heartbeat didn't keep it alive), and the
-    // stranger earned nothing.
     assert_eq!(ledger.score(&a, 1_000), -20);
     assert_eq!(ledger.score(&stranger, 1_000), 0);
 }
@@ -195,7 +178,6 @@ fn vouch_lends_a_fraction_of_the_vouchers_standing() {
     let ledger = Ledger::from_events(
         StandingConfig::default(),
         &[
-            // A earns 10 by fulfilling, then vouches half of it to newcomer B.
             made(a, c, 100, 0),
             StandingEvent::CommitmentFulfilled {
                 by: a,
@@ -230,18 +212,16 @@ fn a_mixed_sequence_yields_the_expected_scores() {
     let ledger = Ledger::from_events(
         StandingConfig::default(),
         &[
-            // A keeps one commitment, ghosts another; B participates in governance.
             made(a, c1, 100, 0),
             StandingEvent::CommitmentFulfilled {
                 by: a,
                 commitment: c1,
                 at_ms: 40,
             },
-            made(a, c2, 100, 0), // never heartbeated -> will lapse
+            made(a, c2, 100, 0),
             StandingEvent::GovernanceParticipation { by: b, at_ms: 5 },
         ],
     );
-    // A: +10 fulfilled, -20 lapsed = -10. B: +1 governance.
     assert_eq!(ledger.score(&a, 1_000), -10);
     assert_eq!(ledger.score(&b, 1_000), 1);
 }
@@ -249,7 +229,7 @@ fn a_mixed_sequence_yields_the_expected_scores() {
 #[test]
 fn censure_lowers_and_pardon_restores() {
     let a = root(1);
-    let gov = root(50); // a moot's governance identity
+    let gov = root(50);
     let censured = Ledger::from_events(
         StandingConfig::default(),
         &[StandingEvent::Censure {
@@ -261,7 +241,6 @@ fn censure_lowers_and_pardon_restores() {
     );
     assert_eq!(censured.score(&a, 10), -30);
 
-    // A later pardon of the same weight restores the standing.
     let pardoned = Ledger::from_events(
         StandingConfig::default(),
         &[
@@ -289,7 +268,7 @@ fn a_pardon_can_forgive_a_lapse() {
     let ledger = Ledger::from_events(
         StandingConfig::default(),
         &[
-            made(a, cid(1), 100, 0), // ghosted -> lapses (-20)
+            made(a, cid(1), 100, 0),
             StandingEvent::Pardon {
                 by: gov,
                 target: a,
@@ -298,14 +277,12 @@ fn a_pardon_can_forgive_a_lapse() {
             },
         ],
     );
-    // The -20 lapse is offset by +20 of community forgiveness.
     assert_eq!(ledger.score(&a, 1_000), 0);
 }
 
 #[test]
 fn you_cannot_judge_yourself() {
     let a = root(1);
-    // A self-pardon and a self-censure are both ignored (by == target).
     let ledger = Ledger::from_events(
         StandingConfig::default(),
         &[
@@ -328,13 +305,12 @@ fn you_cannot_judge_yourself() {
 
 #[test]
 fn censure_of_a_vouchee_loops_back_to_the_voucher() {
-    let a = root(1); // voucher
-    let b = root(2); // newcomer
+    let a = root(1);
+    let b = root(2);
     let gov = root(50);
     let ledger = Ledger::from_events(
         StandingConfig::default(),
         &[
-            // A earns standing, vouches for B, then B is censured.
             made(a, cid(1), 100, 0),
             StandingEvent::CommitmentFulfilled {
                 by: a,
@@ -355,9 +331,7 @@ fn censure_of_a_vouchee_loops_back_to_the_voucher() {
             },
         ],
     );
-    // B: +5 vouch boost (half of A's 10) - 30 censure = -25.
     assert_eq!(ledger.score(&b, 1_000), -25);
-    // A: +10 fulfilled - 15 loop-back (half of B's 30 censure) = -5.
     assert_eq!(ledger.score(&a, 1_000), -5);
 }
 

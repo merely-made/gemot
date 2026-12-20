@@ -1,6 +1,15 @@
-# Copyright 2026 Mark Alan Boykin
-# SPDX-License-Identifier: MPL-2.0
-"""Prepare a single-operator three-router rehearsal through strict SSH aliases.
+import argparse
+import concurrent.futures
+import hashlib
+import ipaddress
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+CLI_DESCRIPTION = """Prepare a single-operator three-router rehearsal through strict SSH aliases.
 
 Reports and the manifest are operator-private. Preparation stages inert router
 configs only. It never starts providers, changes custody or provisions a Moot.
@@ -17,17 +26,6 @@ controller process; it qualifies neither distributed custody nor physical worker
 failure. I2P tunnel settings, recipient pins and fail-closed policy remain enforced
 by the existing fixture. Operator SSH control traffic reveals control locators.
 """
-
-import argparse
-import concurrent.futures
-import hashlib
-import ipaddress
-import json
-from pathlib import Path
-import re
-import subprocess
-import sys
-from datetime import datetime, timezone
 
 ROLES = {"endpoints", "worker-a", "worker-b"}
 HERE = Path(__file__).resolve().parent
@@ -71,7 +69,6 @@ def validate(data):
         bridges.add(bridge)
         if not isinstance(host.get("runtime"), str) or not host["runtime"]:
             raise ValueError("explicit private runtime paths required")
-        # A future extension must not silently expose SAM on a LAN interface.
         if not ipaddress.ip_address(host.get("bind", "127.0.0.1")).is_loopback:
             raise ValueError("SAM and SSH forwarding must bind loopback")
     return hosts
@@ -88,7 +85,6 @@ def probe(host, stage):
         command = [sys.executable, str(HERE / "relay_fleet_probe.py"), *arguments]
         payload = None
     else:
-        # Remote command arguments cross a shell; quote every argument for POSIX.
         import shlex
         remote = "python3 - " + " ".join(shlex.quote(arg) for arg in arguments)
         command = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
@@ -103,7 +99,6 @@ def probe(host, stage):
             raise ValueError("remote preparation refused")
         return {"host": host["host"], "ok": True, **record}
     except (subprocess.TimeoutExpired, ValueError, OSError):
-        # SSH diagnostics can contain direct addresses; keep them out of reports.
         return {"host": host["host"], "role": host["role"], "ok": False,
                 "error": "bounded preparation failed; inspect the named host privately"}
 
@@ -145,7 +140,7 @@ def provider_instructions(results):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=CLI_DESCRIPTION)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--stage-routers", action="store_true")

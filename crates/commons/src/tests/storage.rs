@@ -1,13 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// A container id is the signed address: a batch for one container cannot
-/// be replayed into another.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_operation_for_another_container_is_refused() {
     let mut alice = Replica::new(MemoryBackend::new(), CONTAINER, [90; 32]);
@@ -149,8 +141,6 @@ async fn reconstruction_from_an_existing_store_resumes_both_counters() {
     );
 }
 
-/// Durable counterpart to the in-memory reconstruction receipt above.
-/// Every database handle is dropped before the same file is reopened.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn redb_reopen_resumes_the_operation_head_and_edge_counter() {
     let dir = tempfile::tempdir().expect("scratch directory");
@@ -205,8 +195,6 @@ async fn redb_reopen_resumes_the_operation_head_and_edge_counter() {
     );
 }
 
-/// The edge ids the wire carries survive a CBOR round trip, including the
-/// writer half. A silent loss there would collapse two writers' edges.
 #[test]
 fn a_batch_round_trips_through_the_wire_with_writer_scoped_ids() {
     let signing_seed = [0xa1; 32];

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Names refer to stable resources. Concurrent heads and duplicate names fail closed.
 use super::{RecordId, WorkflowEvent, canonical_ids, hex, text};
 use crate::moot::{CollectionEvent, CollectionRef, CollectionVersion, CollectionView, MootRoster};
 use serde::{Deserialize, Serialize};
@@ -73,7 +71,6 @@ pub struct NamespaceEvent {
     pub version: u16,
     pub binding: RecordId,
     pub parents: Vec<RecordId>,
-    /// None is a removal. A rename retains the binding id and capability.
     pub value: Option<NamespaceBinding>,
     pub at_ms: u64,
 }
@@ -105,7 +102,6 @@ pub fn valid_name(name: &str) -> bool {
 pub fn binding_cap(binding: RecordId) -> Cap {
     Cap::scope(&format!("moot/namespace/{}", hex(binding))).expect("fixed scope")
 }
-/// Read is a different scope from collection mutation, independent of its display name.
 pub fn collection_read_cap(collection: CollectionRef) -> Cap {
     Cap::scope(&format!(
         "moot/read/collection/{}",

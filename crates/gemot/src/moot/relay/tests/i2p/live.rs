@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Public-network gates use explicit, distinct local router bridges. They are
-//! separate from scripted SAM behavior and never run as ordinary unit tests.
 use super::*;
 use transport::i2p::Bridge;
 
@@ -30,8 +25,6 @@ async fn public_i2p_two_workers_on_distinct_routers() {
         .unwrap();
 }
 
-/// A single-operator router rehearsal. Application workers and synthetic
-/// authority still run in this test process, not on the router machines.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "public I2P: three owned routers; synthetic authority, no live custody or independent-operator claim"]
 async fn public_i2p_three_router_fleet_rehearsal() {
@@ -50,8 +43,6 @@ async fn public_i2p_three_router_fleet_rehearsal() {
     .unwrap();
 }
 
-// A carrier-lifecycle control, separate from the other test's authenticated
-// relay payloads. Its repeated fixed probe is an idempotent diagnostic only.
 async fn carrier_pair(
     client: &I2pSession,
     server: &I2pSession,
@@ -70,8 +61,6 @@ async fn carrier_pair(
                 if stream.write_all(&bytes).await.is_err() || stream.flush().await.is_err() {
                     continue;
                 }
-                // Confirm the matching caller received this probe before handing
-                // the stream back for the provider-termination assertion.
                 if matches!(
                     timeout(Duration::from_secs(10), stream.read_u8()).await,
                     Ok(Ok(1))

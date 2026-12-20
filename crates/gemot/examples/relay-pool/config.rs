@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use gemot::moot::relay::{
     ControlPeer, PoolPolicy,
     host::{WorkerAccess, WorkerLimits},
@@ -19,11 +16,8 @@ use std::{
 use transport::i2p::TunnelProfile;
 use transport::security::SetupLimits;
 
-/// Notochord's session signer, under which each outgoing hello is signed in
-/// custody; a recipient admits the outgoing leg by that bound proof.
 pub const SESSION_SIGNER_SALT: &[u8] = b"mere/network-policy/session-signer/v1";
 
-/// All files are operator-private. No root seed or group secret is a config field.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -36,8 +30,6 @@ pub struct Config {
     pub custody_app: String,
     pub custody_declaration: PathBuf,
     pub custody_timeout_ms: u64,
-    /// This machine's name, which mints its device identity when it has none
-    /// (dramatis persona document D97). Absent, custody uses the one it holds.
     #[serde(default)]
     pub device_label: Option<String>,
     pub group_store: PathBuf,
@@ -286,10 +278,6 @@ impl Config {
             return Err("configuration bounds refused");
         }
         self.tunnels.profile()?;
-        // The carriers are device keys, apart from every derived key. The group
-        // salt is a released secret and must never name a key the pool signs
-        // with: its records and bindings (`gemot/relay/`) and Notochord's
-        // session signer (dramatis persona document D93).
         if self.group_sealing_salt.starts_with(b"gemot/relay/")
             || self.group_sealing_salt == SESSION_SIGNER_SALT
         {

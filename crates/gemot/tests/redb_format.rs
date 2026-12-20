@@ -1,14 +1,8 @@
-//! A Moot store in redb 2's file format is refused, not migrated ("No
-//! migration, new format only", Mark, 2026-11-13).
-
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
 
 use gemot::moot::constitution::ConstitutionFileStore;
 
-// redb's header: a 9-byte magic number, the god byte (bit 0 picks the primary
-// commit slot), then two 128-byte commit slots from offset 64, each opening
-// with its file-format version byte.
 const GOD_BYTE: u64 = 9;
 const SLOT_0: u64 = 64;
 const SLOT_SIZE: u64 = 128;
@@ -19,7 +13,6 @@ fn a_constitution_store_in_redb_2_format_is_refused() {
     let path = dir.path().join("constitution.redb");
     drop(ConstitutionFileStore::open(&path, [1; 32], [2; 32]).unwrap());
 
-    // Mark both commit slots as format v2, the format redb 2 writes by default.
     let mut file = OpenOptions::new()
         .read(true)
         .write(true)

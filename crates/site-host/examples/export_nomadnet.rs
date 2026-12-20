@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Export a canonical saved Micron snapshot as a static directory handoff.
-//! Existing NomadNet/MeshChatX installations can consume `OUTPUT/pages/`.
 use gemot_site_host::{PublishedSnapshotV1, Site, export::export_micron_snapshot};
 use std::{
     fs::{self, File},

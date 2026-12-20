@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Deterministic constitution fold and the shared governance chokepoint.
-
 use std::collections::BTreeSet;
 
 use p2panda_core::Operation;
@@ -15,60 +7,41 @@ use proofs::Digest;
 use super::wire::{ConstitutionExt, from_operation, verify};
 use super::{AmendmentRule, ConstitutionEvent, ConstitutionRules};
 
-/// A community action evaluated under the accepted constitution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GovernedAction {
-    /// Replace the constitution's current rules.
     AmendConstitution,
 }
 
-/// Accepted current constitution of one Moot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Constitution {
-    /// Governed Moot.
     pub moot_id: [u8; 32],
-    /// Governance root fixed by genesis.
     pub founder: [u8; 32],
-    /// Parent constitution for a fork.
     pub parent_constitution: Option<Digest>,
-    /// Parent revision where a fork diverged.
     pub divergence_point: Option<Digest>,
-    /// Current readable rules.
     pub rules: ConstitutionRules,
-    /// Accepted operation identity of the current revision.
     pub revision: Digest,
 }
 
-/// Rejection while applying a constitution operation to live state.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConstitutionError {
-    /// Operation signature or body commitment failed.
     #[error("constitution operation signature is invalid")]
     InvalidSignature,
-    /// Operation addresses another Moot.
     #[error("constitution operation addresses another moot")]
     WrongMoot,
-    /// Operation body did not decode.
     #[error("constitution operation is malformed")]
     Malformed,
-    /// Readable rules did not match their committed digest.
     #[error("constitution rules do not match their digest")]
     RulesDigest,
-    /// A second genesis cannot advance an established constitution.
     #[error("constitution is already founded")]
     AlreadyFounded,
-    /// Amendment does not advance the accepted revision.
     #[error("amendment does not name the accepted prior revision")]
     StaleRevision,
-    /// Actor is not permitted by the prior constitution.
     #[error("actor is not authorized to amend this constitution")]
     Unauthorized,
-    /// One quorum signature alone cannot advance the accepted constitution.
     #[error("amendment still needs additional quorum signatures")]
     PendingQuorum,
 }
 
-/// Evaluate one governed action against the current shared law.
 pub fn authorize_governed(
     action: GovernedAction,
     actor: [u8; 32],
@@ -135,11 +108,6 @@ fn accepted_amendment(
 }
 
 impl Constitution {
-    /// Deterministically fold a retained operation corpus.
-    ///
-    /// The configured founder is the external root of governance supplied by
-    /// the Moot declaration. Invalid candidates are ignored. A founder's
-    /// concurrent amendments of one revision resolve by operation hash.
     pub fn fold<'a, I>(moot_id: [u8; 32], expected_founder: [u8; 32], operations: I) -> Option<Self>
     where
         I: IntoIterator<Item = &'a Operation<ConstitutionExt>>,
@@ -206,7 +174,6 @@ impl Constitution {
         Some(state)
     }
 
-    /// Apply one next operation to a live fold.
     pub fn apply(
         &mut self,
         operation: &Operation<ConstitutionExt>,

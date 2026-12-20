@@ -1,12 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// Domain-separated salt for one chat space's Personae-derived signing key.
 pub fn chat_identity_salt(space_id: [u8; 32]) -> Vec<u8> {
     let mut salt = Vec::with_capacity(61);
     salt.extend_from_slice(b"mere.commons.chat.writer.v1/");
@@ -14,7 +7,6 @@ pub fn chat_identity_salt(space_id: [u8; 32]) -> Vec<u8> {
     salt
 }
 
-/// Typed write capability carried by every retained fact in one chat space.
 pub fn chat_write_capability(space_id: [u8; 32]) -> Cap {
     let hex: String = space_id.iter().map(|byte| format!("{byte:02x}")).collect();
     Cap::scope(&format!("commons/chat/{hex}"))
@@ -61,12 +53,9 @@ pub(super) fn stable_chat_author<T>(
     if derived != signer {
         return Err(ChatAuthorBindingError::SignerMismatch);
     }
-    // The check decoded the master key, so the root is well formed.
     Ok(*checked.master())
 }
 
-/// The checks admission makes before decrypting, which parking repeats:
-/// space, causal metadata, envelope, and the log's link and authority.
 pub(super) fn chat_header<'a>(
     space_id: [u8; 32],
     checkpoint_authority: Option<&'a ChatCheckpointAuthority>,
@@ -126,9 +115,6 @@ pub(super) fn chat_header<'a>(
     Ok((envelope, log))
 }
 
-/// Park one operation when it names an unheld epoch or backlinks a parked
-/// record; otherwise admit it against the retained history. Shared by
-/// [`ChatReplica::accept`] and the joined lane's accept closure.
 pub(super) async fn accept_or_park<B: Backend + Clone>(
     store: &MunimentStore<B, ChatExt>,
     space_id: [u8; 32],
@@ -158,9 +144,6 @@ pub(super) async fn accept_or_park<B: Backend + Clone>(
     .await
 }
 
-/// Admit one operation with one key snapshot against its retained history,
-/// never parking. `carried` writes commit in the insert's own batch: a
-/// re-admission unparks the record there, and every other caller passes none.
 pub(super) async fn admit_onto<B: Backend + Clone>(
     store: &MunimentStore<B, ChatExt>,
     space_id: [u8; 32],
@@ -178,7 +161,6 @@ pub(super) async fn admit_onto<B: Backend + Clone>(
     Ok(processor.process_with_writes(operation, carried).await?)
 }
 
-/// Assemble the admission policy from one decode of the retained history.
 pub(super) fn chat_policy(
     space_id: [u8; 32],
     keys: Arc<DataKeyring>,
@@ -187,9 +169,6 @@ pub(super) fn chat_policy(
 ) -> Result<ChatPolicy, ChatError> {
     let current_checkpoint =
         latest_checkpoint_from_records(space_id, &keys, &retained.checkpoints)?;
-    // Admission is structural: an operation is stored whatever the current
-    // authority verdict says about its author, so revocation stays a projection
-    // decision that a later re-evaluation can reverse.
     let projected_message_authors = fold_chat(
         &keys,
         space_id,

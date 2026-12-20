@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 pub(super) fn record_connect_counters(
@@ -34,8 +28,6 @@ pub(super) fn record_connect_counters(
     Ok(counters)
 }
 
-/// Record checks both graph profiles run after decoding: batch size, writer
-/// binding, and edge ids minted under the signer.
 pub(super) fn check_batch<E: GraphHeader>(
     operation: &Operation<E>,
     record: &CommonsRecord,
@@ -62,7 +54,6 @@ pub(super) async fn load_plaintext_records<B: Backend + Clone + Send + Sync + 's
     load_records(store, container, |operation| Ok(from_operation(operation)?)).await
 }
 
-/// Every stored operation for `container`, with its log id, undecoded.
 pub(super) async fn load_operations<B, E>(
     store: &MunimentStore<B, E>,
     container: [u8; 32],
@@ -82,8 +73,6 @@ where
                 .get_log_entries(&author, &log_id, None, None)
                 .await?
                 .unwrap_or_default();
-            // The tuple's second element is encoded header bytes, not the
-            // payload. The signed record is reconstructed from `operation.body`.
             for (operation, _header_bytes) in entries {
                 operations.push((operation, log_id));
             }
@@ -92,7 +81,6 @@ where
     Ok(operations)
 }
 
-/// Every stored record for `container`, each decoded by the profile's `open`.
 pub(super) async fn load_records<B, E, D>(
     store: &MunimentStore<B, E>,
     container: [u8; 32],
@@ -161,12 +149,6 @@ pub(super) fn removal_index<'a, E>(
     removals
 }
 
-/// Suppress only inserts concurrent with a removal of the same identity.
-/// Causally later inserts remain deliberate recreation.
-///
-/// `causal` and `removals` are built once per fold by the caller: this asks a
-/// reachability question per insert edit per competing removal, and rebuilding
-/// either of them here made the fold cubic in record count.
 pub(super) fn remove_wins_batch<E>(
     records: &[StoredRecord<E>],
     entries: &[CausalEntry<u64>],
@@ -194,7 +176,6 @@ pub(super) fn remove_wins_batch<E>(
     batch
 }
 
-/// `open_stored` decodes the writer's already-stored records.
 pub(super) async fn validate_counter_frontier<B, E, D>(
     store: &MunimentStore<B, E>,
     operation: &Operation<E>,
@@ -241,7 +222,6 @@ where
     Ok(())
 }
 
-/// Fold the causally and authoritatively effective subset.
 pub async fn materialize_with_authority<
     B: Backend + Clone + Send + Sync + 'static,
     A: CommonsAuthority,
@@ -257,7 +237,6 @@ pub async fn materialize_with_authority<
     )
 }
 
-/// The authority-classified causal fold both graph profiles project with.
 pub(super) fn fold_with_authority<E: GraphHeader, A: CommonsAuthority>(
     records: Vec<StoredRecord<E>>,
     container: [u8; 32],
@@ -305,8 +284,6 @@ pub(super) fn fold_with_authority<E: GraphHeader, A: CommonsAuthority>(
     })
 }
 
-/// Fold the causally closed subset with structural admission as the authority
-/// floor. Communal callers should prefer [`materialize_with_authority`].
 pub async fn materialize_projection<B: Backend + Clone + Send + Sync + 'static>(
     store: &MunimentStore<B, CommonsExt>,
     container: [u8; 32],
@@ -314,7 +291,6 @@ pub async fn materialize_projection<B: Backend + Clone + Send + Sync + 'static>(
     materialize_with_authority(store, container, &AllowAllAuthority).await
 }
 
-/// Compatibility view for callers that only need the current graph.
 pub async fn materialize<B: Backend + Clone + Send + Sync + 'static>(
     store: &MunimentStore<B, CommonsExt>,
     container: [u8; 32],

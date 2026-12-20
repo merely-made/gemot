@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::net::TcpListener;
 
 use murm_sync::sync_lane::{SyncLane, SyncLaneError};
@@ -25,7 +19,6 @@ async fn reticulum_pair(protocol: &Alpn) -> (ReticulumTransport, ReticulumTransp
     let server = ReticulumTransport::builder(server_identity.master_keypair())
         .alpns(vec![protocol.clone()])
         .interfaces(vec![ReticulumInterface::TcpServer { bind: addr }])
-        // RNS 1.6.0 stamping: a fixture should not wait on announce mining.
         .network_stamps(transport::NetworkStampPolicy::rns_1_6_0())
         .announce_interval(Duration::from_millis(250))
         .bind()
@@ -34,7 +27,6 @@ async fn reticulum_pair(protocol: &Alpn) -> (ReticulumTransport, ReticulumTransp
     let client = ReticulumTransport::builder(client_identity.master_keypair())
         .alpns(vec![protocol.clone()])
         .interfaces(vec![ReticulumInterface::TcpClient { addr }])
-        // RNS 1.6.0 stamping: a fixture should not wait on announce mining.
         .network_stamps(transport::NetworkStampPolicy::rns_1_6_0())
         .announce_interval(Duration::from_millis(250))
         .bind()
@@ -81,8 +73,6 @@ async fn offline_commons_writers_converge_over_reticulum_tcp_without_iroh() {
         .await
         .unwrap();
     assert!(bob.accept(&base).await.unwrap());
-    // Both enrolled replicas start from the same release. They then edit it
-    // independently before the test opens any transport.
     for (replica, id) in [(&mut alice, "alice-source"), (&mut bob, "bob-source")] {
         replica
             .edit(|graph| {
@@ -156,8 +146,6 @@ async fn sync_over_reticulum(
     bob_identity: &InMemoryProvider,
     outsider_identity: &InMemoryProvider,
 ) {
-    // The fixture creates only Reticulum carriers. Its admission rule maps the
-    // enrolled dialer's Noise key to read access for this one container.
     let protocol = Alpn::new("mere/commons-test/v1");
     let (server, client) = reticulum_pair(&protocol).await;
     let server_lane = SyncLane::new(protocol.clone(), 1, SetupLimits::default());

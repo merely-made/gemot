@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Optional saved-site checkpoints over a caller-supplied Muniment backend.
-//! Snapshot V1 bytes are immutable blobs; a separate journal orders checkpoints.
-//! Recording requires `Backend::transact`. A failed journal commit can leave an
-//! unreferenced blob, but cannot publish a revision referencing missing bytes.
-//! No retention, collection, serving, identity or merge policy is supplied here.
-
 use std::sync::{Arc, Mutex};
 
 use muniment::{Backend, BlobStore, Hash, Journal, StoreError, WriteOp};
@@ -17,12 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::PublishedSnapshotV1;
 
-/// Caller-assigned local history identity, independent of snapshot content.
-/// This is not a network address, persona, or publication authority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SiteId(pub [u8; 32]);
 
-/// Explicit checkpoint metadata. The caller supplies the clock and label.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checkpoint {
     pub recorded_at_unix_ms: u64,
@@ -36,8 +21,6 @@ pub struct SiteRevision {
     pub checkpoint: Checkpoint,
 }
 
-/// Capacity refusal preserves all previously recorded revisions. Hosts can
-/// choose different limits; there is no implicit pruning or garbage collection.
 #[derive(Clone, Copy, Debug)]
 pub struct HistoryLimits {
     pub max_revisions: usize,
@@ -90,8 +73,6 @@ struct HistoryJournal {
     revisions: Journal<SiteRevision>,
 }
 
-/// A stateless adapter: each operation reads committed state. Multiple handles
-/// cannot silently overwrite a competing checkpoint; a stale writer is refused.
 pub struct SiteHistory<B> {
     blobs: BlobStore<B>,
     limits: HistoryLimits,
@@ -144,8 +125,6 @@ impl<B: Backend + Sync> SiteHistory<B> {
         Ok((bytes, journal))
     }
 
-    /// Record one explicit checkpoint, even when its bytes equal a prior one.
-    /// Blob content deduplicates; checkpoint occurrences remain distinct.
     pub async fn record(
         &self,
         site: SiteId,
@@ -212,8 +191,6 @@ impl<B: Backend + Sync> SiteHistory<B> {
         Ok(self.journal(site).await?.1.revisions.entries().to_vec())
     }
 
-    /// Load only a revision committed to this site's journal, validating both
-    /// the blob's content address and the original canonical V1 encoding.
     pub async fn load(
         &self,
         site: SiteId,

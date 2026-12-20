@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 pub(super) fn validate_current_checkpoint_authority(
@@ -32,8 +26,6 @@ pub(super) fn validate_checkpoint_epoch_inventory(
     Ok(())
 }
 
-/// The signed chain link of a checkpoint record. A record without one is a
-/// version 1 checkpoint.
 pub(super) fn checkpoint_link(
     operation: &Operation<ChatExt>,
 ) -> Result<ChatCheckpointLink, ChatError> {
@@ -44,7 +36,6 @@ pub(super) fn checkpoint_link(
     }
 }
 
-/// Checks one checkpoint needs no predecessor for.
 pub(super) fn validate_checkpoint_body(
     expected_space: [u8; 32],
     operation: &Operation<ChatExt>,
@@ -110,7 +101,6 @@ pub(super) fn validate_checkpoint_body(
     Ok(())
 }
 
-/// A new checkpoint must extend the latest accepted one without rewinding.
 pub(super) fn validate_checkpoint_succession(
     current: Option<&StoredChatCheckpoint>,
     candidate: &ChatCheckpoint,
@@ -139,9 +129,6 @@ pub(super) fn validate_checkpoint_succession(
     Ok(())
 }
 
-/// Rebuild the candidate from the retained records it covers, folded onto
-/// the current checkpoint, and require the same content. Covered records are
-/// verified here, while they are still readable, so pruning can trust them.
 pub(super) fn verify_checkpoint_content(
     keys: &DataKeyring,
     space_id: [u8; 32],
@@ -180,8 +167,6 @@ pub(super) fn covered_operations(
         .flat_map(|author| author.operations.iter().copied())
 }
 
-/// Walk the signed header links to the chain's tip and decrypt only the tip.
-/// Each earlier link was checked against its predecessor at admission.
 pub(super) fn latest_checkpoint_from_records(
     space_id: [u8; 32],
     keys: &DataKeyring,

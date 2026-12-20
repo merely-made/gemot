@@ -1,23 +1,13 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use serde::{Deserialize, Serialize};
 
 use crate::{CompositionPolicy, MootId};
 
-/// Stable identity of a holding of autonomous moots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MootholdId(pub [u8; 32]);
 
-/// Settings governing one member moot's direct relationship to the holding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberTerms {
-    /// Weight assigned to this moot's reputation facts, in basis points.
     pub concord_weight_bp: u16,
-    /// Unreciprocated service credit tolerated before further requests stop.
     pub reciprocity_tolerance: u64,
 }
 
@@ -36,7 +26,6 @@ impl MemberTerms {
     }
 }
 
-/// Founder-signed changes to one Moothold aggregate.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MootholdEvent {
     Founded {

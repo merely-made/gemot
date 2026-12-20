@@ -1,26 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Encrypted graph profile: the commons graph over group-sealed records.
-//!
-//! Beside the plaintext profile at the crate root, never mixed with it: its
-//! own header type, lane kind and replica type. The signed header keeps what
-//! admission and causal ordering read before decrypting: an explicit
-//! encryption marker, the container (address and topic) and the observed
-//! parents. The body is a `GroupCiphertext` sealing the batch and the writer
-//! attestation to the current epoch of a shared [`GroupKeys`].
-//!
-//! Receipt decrypts to admit and stores the ciphertext. A record sealed to an
-//! epoch the key handle lacks, or following such a record, parks until the
-//! host refreshes the handle and calls [`EncryptedReplica::readmit_parked`]
-//! (see [`crate::parking`]); any other record this member cannot open is
-//! refused as `unreadable-commons-record` and not stored. The projection
-//! decrypts with every retained epoch and runs the plaintext profile's fold,
-//! so the same edits project the same graph.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -50,26 +27,17 @@ use crate::{
     fold_with_authority, load_operations, load_records, validate_counter_frontier,
 };
 
-/// The encrypted graph's sync-lane kind, distinct from
-/// [`crate::COMMONS_GRAPH_LANE`] so the two profiles never share a session.
 pub const COMMONS_ENCRYPTED_GRAPH_LANE: &str = "commons/graph/encrypted/v1";
 
-/// The signed marker that separates encrypted graph records from plaintext.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GraphEncryption {
-    /// Sealed to a stickleback group data epoch.
     GroupData,
 }
 
-/// The signed header extension of an encrypted graph record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EncryptedCommonsExt {
-    /// Required, so a plaintext header never decodes as an encrypted one.
     pub encryption: GraphEncryption,
-    /// The container's stable id, and the space sync topic.
     pub container: [u8; 32],
-    /// Operation ids at the observed per-author frontier, readable before
-    /// decryption so causal checks and ordering need no keys.
     pub parents: Vec<[u8; 32]>,
 }
 
@@ -79,14 +47,12 @@ impl GraphHeader for EncryptedCommonsExt {
     }
 }
 
-/// The sealed part of a record; the parents stay in the signed header.
 #[derive(Serialize, Deserialize)]
 struct SealedRecord {
     batch: CommonsBatch,
     writer_attestation: Option<DerivedKeyAttestation>,
 }
 
-/// The body's ciphertext envelope, which names its epoch in the clear.
 fn envelope(operation: &Operation<EncryptedCommonsExt>) -> Result<GroupCiphertext, Reject> {
     let body = operation.body.as_ref().ok_or_else(|| {
         Reject::new(
@@ -98,7 +64,6 @@ fn envelope(operation: &Operation<EncryptedCommonsExt>) -> Result<GroupCiphertex
         .map_err(|error| Reject::new("invalid-commons-ciphertext", error.to_string()))
 }
 
-/// Decrypt one operation back into the record the plaintext fold reads.
 fn open_record(
     keys: &DataKeyring,
     operation: &Operation<EncryptedCommonsExt>,
@@ -115,15 +80,11 @@ fn open_record(
     })
 }
 
-/// The plaintext policy's checks, with causality read from the header before
-/// decrypting and the batch checks run on the decrypted record.
 struct EncryptedCommonsPolicy {
     container: [u8; 32],
     keys: Arc<DataKeyring>,
 }
 
-/// The checks made before decrypting, which parking repeats; returns the
-/// envelope.
 fn sealed_header(
     container: [u8; 32],
     operation: &Operation<EncryptedCommonsExt>,
@@ -162,7 +123,6 @@ impl OperationPolicy<EncryptedCommonsExt> for EncryptedCommonsPolicy {
     }
 }
 
-/// Admit one operation with one snapshot of the handle's keys, or park it.
 async fn accept_into<B: Backend + Clone + Send + Sync + 'static>(
     store: &MunimentStore<B, EncryptedCommonsExt>,
     container: [u8; 32],
@@ -189,9 +149,6 @@ async fn accept_into<B: Backend + Clone + Send + Sync + 'static>(
     admit_with(store, container, keys, operation, &[]).await
 }
 
-/// Ordinary admission, never parking. `carried` writes commit in the insert's
-/// own batch: a re-admission unparks the record there, and every other caller
-/// passes none.
 async fn admit_with<B: Backend + Clone + Send + Sync + 'static>(
     store: &MunimentStore<B, EncryptedCommonsExt>,
     container: [u8; 32],
@@ -250,7 +207,6 @@ fn to_encrypted_operation(
     })
 }
 
-/// One member's replica of one encrypted shared container.
 pub struct EncryptedReplica<B: Backend + Clone + Send + Sync + 'static> {
     store: MunimentStore<B, EncryptedCommonsExt>,
     container: [u8; 32],
@@ -262,8 +218,6 @@ pub struct EncryptedReplica<B: Backend + Clone + Send + Sync + 'static> {
 }
 
 impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
-    /// Direct-root writer, as [`crate::Replica::new`]. Pass a [`GroupKeys`]
-    /// clone to share a refreshable handle, or a `DataKeyring` for a fresh one.
     pub fn new(
         backend: B,
         container: [u8; 32],
@@ -283,8 +237,6 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         }
     }
 
-    /// Derived Personae writer, as [`crate::Replica::for_identity`]. Same
-    /// salt, so the same write capability governs both profiles.
     pub fn for_identity(
         backend: B,
         container: [u8; 32],
@@ -303,13 +255,11 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         })
     }
 
-    /// Bound this replica's parked records; see [`crate::parking`].
     pub fn with_parking_limits(mut self, limits: ParkingLimits) -> Self {
         self.parking.limits = limits;
         self
     }
 
-    /// The key handle this replica and its joined lane read.
     pub fn keys(&self) -> &GroupKeys {
         &self.keys
     }
@@ -318,11 +268,6 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         self.store.clone()
     }
 
-    /// Prepare one bidirectional catch-up round for this encrypted graph.
-    /// Both peers must select the same container. The caller must authorize
-    /// the peer to read that container before running the session.
-    /// Received records use the same admission and parking as [`Self::accept`].
-    /// The lane that runs it supplies the bounds.
     pub fn stream_sync(&self) -> impl StreamSession + '_ {
         StreamSync::<_, u64, EncryptedCommonsExt, _>::new(
             self.container,
@@ -335,9 +280,6 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         self.writer
     }
 
-    /// Join this container's encrypted lane. The accept closure holds a clone
-    /// of the key handle, not a copy of the keys, so a replaced keyring reaches
-    /// the live lane.
     pub async fn join(
         &self,
         host: &SpaceHost,
@@ -367,8 +309,6 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         .await
     }
 
-    /// Edit the shared projection, seal the batch to the current epoch, sign
-    /// and store it. Returns the operation for publishing.
     pub async fn edit(
         &mut self,
         edit: impl FnOnce(&mut GraphLog<Container, Relation>),
@@ -388,9 +328,6 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         Ok(operation)
     }
 
-    /// Decrypt, validate and store one operation. A record sealed to an
-    /// epoch the handle lacks, or backlinking a parked one, parks and returns
-    /// `false`.
     pub async fn accept(
         &self,
         operation: &Operation<EncryptedCommonsExt>,
@@ -405,8 +342,6 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         .await
     }
 
-    /// Re-admit parked records with the handle's current keys, in causal
-    /// order. A host calls this after it replaces the key handle.
     pub async fn readmit_parked(&self) -> Result<ReadmitReport, MaterializeError> {
         let keys = self.keys.current();
         self.parking
@@ -441,12 +376,10 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         Ok(self.parking.status(self.store.backend()).await?)
     }
 
-    /// Current graph plus operations waiting on unavailable causal parents.
     pub async fn projection(&self) -> Result<CommonsProjection, MaterializeError> {
         self.projection_with_authority(&AllowAllAuthority).await
     }
 
-    /// As [`crate::Replica::projection_with_authority`], over decrypted records.
     pub async fn projection_with_authority<A: CommonsAuthority>(
         &self,
         authority: &A,
@@ -455,8 +388,6 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
         fold_with_authority(records, self.container, authority)
     }
 
-    /// The epochs retained records are sealed under, read from their envelopes
-    /// without decrypting, plus the current epoch. Changes nothing.
     pub async fn epoch_report(&self) -> Result<LaneEpochReport, MaterializeError> {
         let mut sealed = BTreeMap::<GroupSecretId, usize>::new();
         for (operation, _) in load_operations(&self.store, self.container).await? {

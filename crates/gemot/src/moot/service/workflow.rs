@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use crate::moot::workflow::namespace::{
     BindingView, CollectionTarget, NamespaceEvent, collection_read_cap,
@@ -73,8 +72,6 @@ impl<B: Backend + Clone> Moot<B> {
     pub async fn work_view(&self, work: RecordId, at_ms: u64) -> Result<WorkView, MootError> {
         self.project_workflow(at_ms, |r, a| r.work(work, a)).await
     }
-    /// Names never supply access. The reader needs Read membership, the stable
-    /// collection read scope and current admission, including after every rename.
     pub async fn collection_for_reader(
         &self,
         subject: RecordId,

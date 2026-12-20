@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::sync::Arc;
 
@@ -19,8 +13,6 @@ async fn retained_authority_reprojects_pending_effective_and_revoked() {
         .unwrap();
     let subject = *operation.header.verifying_key.as_bytes();
 
-    // A different replica is merely the relay/holder. Its own writer key
-    // does not participate in the authority decision.
     let relay = Replica::new(MemoryBackend::new(), CONTAINER, [91; 32]);
     relay.accept(&operation).await.unwrap();
     let retained = relay.sync_store();
@@ -40,9 +32,6 @@ async fn retained_authority_reprojects_pending_effective_and_revoked() {
     }
 }
 
-/// A retained fact is governed by its stable writer subject and the
-/// converged Gemot delegation state. The holder that relays the operation
-/// has no input to the decision, and neither does a session or carrier.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn gemot_delegation_reprojects_retained_write_and_revocation() {
     let root = Arc::new(InMemoryProvider::from_seed([0x71; 32]));

@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Muniment-backed p2panda store for independent delegation statements.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -24,28 +16,20 @@ use super::{
 
 const LOG_ID: u64 = 0;
 
-/// Durable delegation-lane rejection.
 #[derive(Debug, thiserror::Error)]
 pub enum MootDelegationStoreError {
-    /// Shared storage failure.
     #[error(transparent)]
     Store(#[from] StoreError),
-    /// Shared processor rejected the p2panda operation.
     #[error(transparent)]
     Process(#[from] ProcessError),
-    /// Authored statement exceeds its current parent authority.
     #[error(transparent)]
     Delegation(#[from] MootDelegationError),
-    /// Operation body is missing or malformed.
     #[error("delegation operation body is malformed")]
     Malformed,
-    /// Outer p2panda author differs from the Personae-attested signer.
     #[error("delegation operation author does not match its signer proof")]
     WrongAuthor,
-    /// Native-drop operation record is malformed.
     #[error("delegation drop record: {0}")]
     Drop(String),
-    /// The author's key did not sign.
     #[error(transparent)]
     Signing(#[from] SigningRefusal),
 }
@@ -105,22 +89,15 @@ impl OperationPolicy<MootDelegationExt> for DelegationPolicy {
     }
 }
 
-/// One Moot's independent delegation operation corpus.
-///
-/// Remote statements are retained after cryptographic validation even when a
-/// parent has not arrived yet. The materializer activates them only after the
-/// full authority chain resolves, so sync and native drops remain order-free.
 #[derive(Clone)]
 pub struct MootDelegationStore<B> {
     moot_id: [u8; 32],
     store: MunimentStore<B, MootDelegationExt>,
 }
 
-/// Durable redb delegation store.
 pub type MootDelegationFileStore = MootDelegationStore<RedbBackend>;
 
 impl MootDelegationStore<MemoryBackend> {
-    /// Create an ephemeral delegation store.
     pub fn in_memory(moot_id: [u8; 32]) -> Self {
         Self {
             moot_id,
@@ -130,7 +107,6 @@ impl MootDelegationStore<MemoryBackend> {
 }
 
 impl MootDelegationStore<RedbBackend> {
-    /// Open durable delegation state for one Moot.
     pub fn open(
         path: impl AsRef<Path>,
         moot_id: [u8; 32],
@@ -143,13 +119,10 @@ impl MootDelegationStore<RedbBackend> {
 }
 
 impl<B: Backend + Clone> MootDelegationStore<B> {
-    /// Shared space sync store surface.
     pub fn sync_store(&self) -> MunimentStore<B, MootDelegationExt> {
         self.store.clone()
     }
 
-    /// Retain a remotely authored, cryptographically valid statement.
-    /// Authority resolution is deliberately deferred to [`Self::delegations`].
     pub async fn accept(
         &self,
         operation: &Operation<MootDelegationExt>,
@@ -166,7 +139,6 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         Ok(processor.process(operation).await?.inserted())
     }
 
-    /// Author and retain a locally preflighted certificate issuance.
     pub async fn author_issue(
         &self,
         keypair: &dyn WriterKey,
@@ -178,7 +150,6 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         self.author_event(keypair, &event).await
     }
 
-    /// Author and retain a locally preflighted certificate revocation.
     pub async fn author_revoke(
         &self,
         keypair: &dyn WriterKey,
@@ -190,7 +161,6 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         self.author_event(keypair, &event).await
     }
 
-    /// Materialize all currently valid chains under the supplied constitution.
     pub async fn delegations(
         &self,
         rules: &ConstitutionRules,
@@ -257,7 +227,6 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
             Some(previous) => (previous.header.seq_num + 1, Some(*previous.hash.as_bytes())),
             None => (0, None),
         };
-        // Signed wherever the key is held (dramatis persona document D92).
         let operation = to_operation_by(keypair, self.moot_id, event, seq_num, backlink)?;
         self.accept(&operation).await?;
         Ok(operation)
@@ -270,7 +239,6 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         Ok(self.store.get_latest_entry(author, &LOG_ID).await?)
     }
 
-    /// Retained, cryptographically valid operation corpus.
     pub async fn operations(
         &self,
     ) -> Result<Vec<Operation<MootDelegationExt>>, MootDelegationStoreError> {
@@ -291,7 +259,6 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         Ok(operations)
     }
 
-    /// Full signed delegation corpus for aggregate native-drop carriage.
     pub async fn drop_records(&self) -> Result<Vec<DropRecord>, MootDelegationStoreError> {
         Ok(self
             .operations()
@@ -301,8 +268,6 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
             .collect())
     }
 
-    /// Admit verified native-drop delegation records through the ordinary
-    /// cryptographic operation policy.
     pub async fn accept_drop_records(
         &self,
         records: &[DropRecord],

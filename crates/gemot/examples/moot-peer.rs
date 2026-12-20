@@ -1,33 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! moot-peer — the moot-object M1 rehearsal bin.
-//!
-//! Declare a moot, join it, share an codicil reference into its fauna, and
-//! watch the roster converge across devices — the moot-tier mirror of
-//! `mesh-peer`. Both modes print the live roster and real sync status.
-//!
-//! ```text
-//! moot-peer declare <name> <charter…> [--peer <ticket>]
-//! moot-peer join <display-name> [--peer <ticket>]
-//! moot-peer share <manifest-hex32> <schema-id> <title…> [--peer <ticket>]
-//! moot-peer show [--peer <ticket>]
-//!
-//! env:
-//!   MOOT_SPACE  shared passphrase naming the moot (hashed to the moot id);
-//!               every participating device sets the same value
-//!   MOOT_SEED   this device's identity seed string; distinct per device
-//!   MOOT_DB     optional redb path for a durable store (default temporary)
-//! ```
-//!
-//! Each mode prints this device's ticket; paste a peer's ticket on stdin
-//! (or pass `--peer`) — both ways for the fast live lane. `declare`/`join`/
-//! `share` author the event then stay up watching the roster; `show` just
-//! watches.
-
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -88,7 +58,6 @@ enum Mode {
 fn parse_args() -> Result<(Mode, Vec<String>), String> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut peer_tickets = Vec::new();
-    // Pull --peer pairs out wherever they appear.
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--peer" {
@@ -239,9 +208,6 @@ async fn main() -> Result<(), String> {
     let (endpoint, gossip) = transport
         .space_parts()
         .ok_or_else(|| "transport has no sync parts (gossip not enabled?)".to_string())?;
-    // Host-composed pump: join the moot-object space sync session via the shared
-    // `JoinedSpace` (session + live-publish lane + drain, drop-ordered).
-    // gemot owns no p2panda-net; the host wires the pump.
     let accept_store = store.clone();
     let joined: JoinedSpace<MootExt> = JoinedSpace::join::<_, MootLogId, _, _>(
         &endpoint,
@@ -317,7 +283,6 @@ async fn main() -> Result<(), String> {
         Mode::Show => {}
     }
 
-    // Watch the roster, printing on change, with real sync status.
     let mut last = String::new();
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;

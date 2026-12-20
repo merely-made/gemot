@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-//! The release address grammar: round trips, refusals, the old root form.
-
 use gemot_address::{AddressError, AddressHost, KnotAddress};
 
 const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
@@ -148,7 +141,6 @@ fn governed_form_names_moot_collection_and_page() {
         (0xa1, 0xc0)
     );
     assert_eq!(parts.page, "notes/today.scroll");
-    // The collection's root has an empty page; a bare collection needs its slash.
     assert_eq!(
         parse(&format!("knot://{KEY}.moot/{COL}/"))
             .unwrap()

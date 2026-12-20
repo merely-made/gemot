@@ -1,13 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl<B: Backend + Clone> ChatReplica<B> {
-    /// Latest checkpoint in the signed header chain; only it is decrypted.
     pub async fn latest_checkpoint(&self) -> Result<Option<StoredChatCheckpoint>, ChatError> {
         latest_checkpoint_from_records(
             self.space_id,
@@ -16,9 +9,7 @@ impl<B: Backend + Clone> ChatReplica<B> {
         )
     }
 
-    /// Build, encrypt, sign, authorize, and retain a checkpoint.
     pub async fn author_checkpoint(&mut self) -> Result<Operation<ChatExt>, ChatError> {
-        // One snapshot builds and seals, so the named epoch is the sealing one.
         let keys = self.keys.current();
         let retained = self.load_retained().await?;
         let checkpoint = self.build_checkpoint_onto(&keys, &retained)?;
@@ -32,11 +23,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         let body_bytes =
             encode_cbor(&envelope).map_err(|error| ChatError::Wire(error.to_string()))?;
         let body = Body::from_bytes(&body_bytes);
-        // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-        // and folded signing into the builder: `build` encodes, signs and
-        // caches the digest in one step, so the struct-literal + `sign` pair
-        // has no equivalent. The builder derives verifying_key from the
-        // signing key -- the same value `author` already held.
         let header = self.signer.header(
             Header::builder()
                 .body(&body_bytes)
@@ -61,7 +47,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         Ok(operation)
     }
 
-    /// Construct the checkpoint candidate without mutating the store.
     pub async fn build_checkpoint(&self) -> Result<ChatCheckpoint, ChatError> {
         let retained = self.load_retained().await?;
         self.build_checkpoint_onto(&self.keys.current(), &retained)
@@ -81,8 +66,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
             ));
         }
         let previous = latest_checkpoint_from_records(self.space_id, keys, &retained.checkpoints)?;
-        // Retention commits retained facts, not the current authority verdict:
-        // the covered-author index lets a later capability change reach them.
         let content = checkpoint_content(
             keys,
             self.space_id,
@@ -145,7 +128,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         })
     }
 
-    /// Compute the dry-run epoch proposal from Commons-owned retention facts.
     pub async fn epoch_pruning_proposal(
         &self,
         offline_members: &[OfflineMemberEpochHold],
@@ -165,7 +147,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
             for record in &retained.data {
                 let operation = *record.operation.hash.as_bytes();
                 retained_operations.insert(operation);
-                // Replay decrypts only what the checkpoint does not cover.
                 if !covered.contains(&operation) {
                     holds.push(EpochHold {
                         epoch: encrypted_body(&record.operation)?.epoch,
@@ -189,7 +170,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
                     reason,
                 });
             }
-            // Replay orders the tail around every covered record's header.
             let author_continuation_ready = covered.is_subset(&retained_operations);
             Some(EpochCheckpointBasis {
                 checkpoint: Digest::p2panda_operation(stored.operation),
@@ -211,9 +191,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         ))
     }
 
-    /// What chat's retained records still need and what chat alone could
-    /// release, for the host's [`crate::pruning::release_epochs`]. The host,
-    /// not chat, forgets epochs in its group session and refreshes the handle.
     pub async fn epoch_report(
         &self,
         offline_members: &[OfflineMemberEpochHold],

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[tokio::test]
@@ -197,7 +191,6 @@ async fn host_pruning_reopens_from_the_persisted_session() {
     assert_eq!(group.a.epoch_count(), 8);
     assert_eq!(keys.current().epochs_oldest_first().unwrap(), &epochs[2..]);
 
-    // Reopen from the persisted session, not from anything chat stored.
     let session = stickleback::GroupSession::from_bytes(&group.a.to_bytes().unwrap()).unwrap();
     let reopened_keys = GroupKeys::from_bytes(&session.data_keyring_state().unwrap()).unwrap();
     let mut reopened = ChatReplica::new(backend, SPACE, seed, reopened_keys);

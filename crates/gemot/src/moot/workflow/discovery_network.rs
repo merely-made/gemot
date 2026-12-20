@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Publish the bounded authority/collection prelude before an ephemeral hint.
 use crate::moot::{Moot, MootLanes};
 use muniment::Backend;
 use p2panda_store::topics::TopicStore;

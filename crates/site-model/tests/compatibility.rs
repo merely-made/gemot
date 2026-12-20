@@ -1,14 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use gemot_site::{PublishedSnapshotV1, SiteConfig, SiteFormat};
 
-// These bytes and BLAKE3 digests passed through the original knot-site
-// implementation before extraction on 2026-10-20. They include native metadata,
-// Unicode and CRLF source; they are not regenerated from the extracted model.
 const FIXTURES: &[(&[u8], &str)] = &[
     (
         include_bytes!("fixtures/scroll-v1.json"),

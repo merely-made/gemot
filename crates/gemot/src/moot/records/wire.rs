@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Moot operation-wire bridge — object events as signed p2panda operations.
-//!
-//! Mirrors the standing and mesh wires: a [`MootEvent`] rides the synced
-//! event-DAG as a signed `Operation<MootExt>`; the moot id is the signed
-//! addressing extension, so an event for one moot cannot replay into
-//! another; the author signs at its per-author log position, forming a
-//! valid p2panda log space sync reconciles.
-
 use identity::Ed25519Keypair;
 use insigne::DerivedKeyAttestation;
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
@@ -24,23 +10,17 @@ use stickleback::{SigningRefusal, WriterBindingError, sign_elsewhere, stable_wri
 
 use super::retention::RetentionCheckpoint;
 
-/// Separate logs keep checkpoint authority available after event pruning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum MootLogId {
     Events,
     Checkpoints,
 }
 
-/// The signed addressing extension on a moot operation: which moot the
-/// event belongs to.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MootExt {
     pub moot_id: [u8; 32],
-    /// Master-signed binding when the operation uses a Moot-derived Personae
-    /// key. An absent attestation means the signer is the stable identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_attestation: Option<DerivedKeyAttestation>,
-    /// Upstream-compatible signal that this operation retires its event prefix.
     #[serde(
         rename = "p",
         skip_serializing_if = "PruneFlag::is_not_set",
@@ -49,47 +29,30 @@ pub struct MootExt {
     pub prune_flag: PruneFlag,
 }
 
-/// A moot object event — the records the roster folds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MootEvent {
-    /// The founding statement. Competing declarations resolve
-    /// deterministically in the fold (lowest declaring-op hash wins).
     Declared {
         name: String,
         charter: String,
         at_ms: u64,
     },
-    /// A member announcing themselves; the author key is the identity,
-    /// `name` is a display label. First join per author wins.
     Joined { name: String, at_ms: u64 },
-    /// An codicil reference shared into the moot's fauna: the manifest id
-    /// (CID) plus what it claims to be. Blob transfer is a later milestone;
-    /// the reference is the hand-off.
     Shared {
         manifest_id: [u8; 32],
         schema_id: String,
         title: String,
         at_ms: u64,
     },
-    /// A contributor's withdrawal of one of their own `Shared` operations.
-    /// The target is the original signed operation hash, so withdrawing one
-    /// contribution does not withdraw another contribution to the same
-    /// manifest.
     Withdrawn { target_share: [u8; 32], at_ms: u64 },
-    /// Collection history retains contribution references rather than payloads.
     Collection {
         event: super::collection::CollectionEvent,
     },
-    /// Governed directory and agreed-work records on the objects lane.
     Workflow {
         event: super::super::workflow::WorkflowEvent,
     },
-    /// Constitution-authorized current state and retained event frontiers.
     RetentionCheckpoint {
         checkpoint: Box<RetentionCheckpoint>,
     },
-    /// An author's event-log prune point. Its checkpoint remains in the
-    /// separate checkpoint log.
     HistoryPruned { checkpoint: [u8; 32], at_ms: u64 },
 }
 
@@ -102,7 +65,6 @@ impl MootEvent {
     }
 }
 
-/// A malformed moot operation.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum WireError {
     #[error("moot operation has no body")]
@@ -113,7 +75,6 @@ pub enum WireError {
     Writer(#[from] WriterBindingError),
 }
 
-/// Domain-separated salt for one Moot's derived object-lane signing key.
 pub fn object_identity_salt(moot_id: [u8; 32]) -> Vec<u8> {
     let mut salt = Vec::with_capacity(55);
     salt.extend_from_slice(b"mere.gemot.objects.v1/");
@@ -121,8 +82,6 @@ pub fn object_identity_salt(moot_id: [u8; 32]) -> Vec<u8> {
     salt
 }
 
-/// Resolve an operation signer to the stable Personae root used by Moot
-/// projection and authorization.
 pub fn stable_author(operation: &Operation<MootExt>) -> Result<[u8; 32], WireError> {
     Ok(stable_writer_subject(
         *operation.header.verifying_key.as_bytes(),
@@ -131,8 +90,6 @@ pub fn stable_author(operation: &Operation<MootExt>) -> Result<[u8; 32], WireErr
     )?)
 }
 
-/// Sign a [`MootEvent`] into an operation on `moot_id`'s event-DAG at the
-/// author's per-author log position (`0` / `None` for a first event).
 pub fn to_operation(
     keypair: &Ed25519Keypair,
     moot_id: [u8; 32],
@@ -143,7 +100,6 @@ pub fn to_operation(
     to_operation_seed(keypair.to_seed(), moot_id, event, seq_num, backlink)
 }
 
-/// Sign a `HistoryPruned` event with p2panda's prune flag set.
 pub fn to_prune_operation(
     keypair: &Ed25519Keypair,
     moot_id: [u8; 32],
@@ -162,7 +118,6 @@ pub fn to_prune_operation(
     )
 }
 
-/// Provider-neutral form of [`to_prune_operation`].
 pub fn to_prune_operation_seed(
     signing_seed: [u8; 32],
     moot_id: [u8; 32],
@@ -182,9 +137,6 @@ pub fn to_prune_operation_seed(
     )
 }
 
-/// Provider-neutral form of [`to_operation`]. Personae and other external
-/// identity providers can supply a protocol-scoped Ed25519 seed without
-/// depending on Mere's identity crate.
 pub fn to_operation_seed(
     signing_seed: [u8; 32],
     moot_id: [u8; 32],
@@ -195,8 +147,6 @@ pub fn to_operation_seed(
     to_operation_seed_with_attestation(signing_seed, moot_id, event, seq_num, backlink, None)
 }
 
-/// Sign a Moot event under a derived key certified by its stable Personae
-/// root.
 pub fn to_operation_seed_with_attestation(
     signing_seed: [u8; 32],
     moot_id: [u8; 32],
@@ -238,8 +188,6 @@ fn to_operation_seed_with_prune(
     .expect("an in-process key signs")
 }
 
-/// Sign a Moot event as `writer`, whose key `sign` reaches wherever it is
-/// held (dramatis persona document D92).
 pub fn to_operation_signed(
     writer: [u8; 32],
     sign: impl Fn(&[u8]) -> Result<[u8; 64], String>,
@@ -271,10 +219,6 @@ fn event_operation(
 ) -> Result<Operation<MootExt>, SigningRefusal> {
     let body_bytes = encode_cbor(event).expect("a MootEvent always CBOR-encodes");
     let body = Body::from_bytes(&body_bytes);
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
     let header = build(
         Header::builder()
             .body(&body_bytes)
@@ -294,8 +238,6 @@ fn event_operation(
     })
 }
 
-/// Decode the moot id + event from an operation. Does *not* check the
-/// signature — call [`verify`] for that.
 pub fn from_operation(op: &Operation<MootExt>) -> Result<([u8; 32], MootEvent), WireError> {
     let body = op.body.as_ref().ok_or(WireError::MissingBody)?;
     let event: MootEvent =
@@ -319,14 +261,6 @@ pub fn from_operation(op: &Operation<MootExt>) -> Result<([u8; 32], MootEvent), 
     Ok((op.header.extensions.moot_id, event))
 }
 
-/// Verify the signed header and body commitment.
-///
-/// The signature itself is no longer re-checked and no longer can be: p2panda
-/// 0.7.1 verifies it inside `Header::decode` and made `Header::verify`
-/// test-only, so any `Operation` that exists was either decoded (verified) or
-/// built locally by the builder (signed). What stays live here is the rest —
-/// the payload hash and size against the actual body, the log's seq_num and
-/// backlink rules, and the cached digest against the header.
 pub fn verify(operation: &Operation<MootExt>) -> bool {
     validate_operation(operation).is_ok() && operation.hash == operation.header.hash()
 }
@@ -450,12 +384,6 @@ mod tests {
     fn tampering_the_moot_id_breaks_verification() {
         let kp = keypair(7);
         let op = to_operation(&kp, MOOT, &declared(), 0, None);
-        // The moot id is signed, but in-memory tampering no longer shows up:
-        // p2panda 0.7.1 re-encodes a header from the CBOR cache it decoded, so
-        // mutating `extensions` cannot change what was signed. The claim is
-        // therefore tested on the bytes — a different moot id signs to
-        // different header bytes, and corrupting the encoded extension region
-        // (which `encode_header` appends last) makes the header fail to decode.
         let elsewhere = to_operation(&kp, [0xff; 32], &declared(), 0, None);
         assert_ne!(op.header.encode(), elsewhere.header.encode());
         let mut replayed = op.header.encode();

@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::super::host::{I2pWorker, WorkerAccess, WorkerAdmission, WorkerAuthority, WorkerLimits};
 use super::native::{admission, budget, credentials_for, local_policy_for, target_admission};
 use super::*;
@@ -152,7 +149,6 @@ fn recipient(session: I2pSession, seconds: u64) -> Host {
         let channel = I2pRelayChannel::new(I2P_RECIPIENT_PROTOCOL, 8, setup(seconds));
         let policy = Arc::new(local_policy_for(PROFILE, false));
         let mut tasks = JoinSet::new();
-        // SAM ACCEPT is an in-flight command, not a cancellation-safe TCP listener.
         let mut next_accept = Box::pin(session.accept());
         loop {
             tokio::select! {
@@ -327,7 +323,6 @@ async fn signed_i2p_offer_refuses_native_fields_tampering_expiry_and_cached_reus
             )
             .is_err()
     );
-    // A valid pool signer still cannot substitute the application's recipient.
     let mut substituted = offer.clone();
     substituted.recipient_key = root(9);
     let forged = substituted

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::sync::Arc;
 
@@ -20,7 +14,6 @@ async fn personae_chat_author_binds_to_gemot_subject_and_revocation() {
         writer.master_public_key().to_bytes()
     );
     assert_ne!(author.signer.public_key(), author.stable_author());
-    // The forgeries below sign as the author's derived key.
     let author_seed = writer
         .derive_keypair(&chat_identity_salt(SPACE))
         .unwrap()
@@ -217,8 +210,6 @@ async fn revoked_chat_author_leaves_the_projection_but_stays_retained() {
             .all(|operation| operation.subject == subject)
     );
 
-    // Filtering is a projection decision, not erasure: the retained facts
-    // stay stored and a re-evaluation can still reach them.
     assert_eq!(author.sync_store().operation_count().await.unwrap(), 2);
     assert_eq!(author.projection().await.unwrap().messages.len(), 1);
 }
@@ -230,8 +221,6 @@ async fn chat_author_without_a_grant_is_pending_not_revoked() {
     let stranger = InMemoryProvider::from_seed([0x73; 32]);
     let (author, _) = seeded_author(writer.clone()).await;
 
-    // The capability is delegated to someone else, so this author never
-    // held it. That is "not yet admitted", not "withdrawn".
     let (delegations, rules) =
         chat_authority_fixture(&founder, stranger.master_public_key().to_bytes(), false);
     let projection = author

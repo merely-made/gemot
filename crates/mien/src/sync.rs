@@ -1,19 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Two-peer convergence for the standing lane.
-//!
-//! After the sibling-posture purity split, gemot no longer owns p2panda-net:
-//! the pump (the [`murm_sync::JoinedSpace`] sessions and drain) is
-//! **host-composed**, and standing keeps only the store, wire-level admission,
-//! and ledger fold. The standing lane is receive-only (authoring is a direct
-//! `store.insert`, no live publish), so the host just builds the session, drives
-//! it, and folds. These tests play the host so the lane's convergence stays
-//! covered without a production `SyncedMoot` type.
-
 #![cfg(test)]
 
 use std::sync::Arc;
@@ -32,9 +16,6 @@ use crate::wire::{StandingExt, to_operation};
 
 const MOOT: [u8; 32] = [0x33; 32];
 
-/// A host-composed standing session: the store to fold and the joined space sync
-/// session. The standing lane is receive-only, so nothing publishes on the
-/// live lane.
 struct StandingSession {
     store: StandingStore<MemoryBackend>,
     moot_id: [u8; 32],
@@ -74,7 +55,6 @@ impl StandingSession {
     }
 }
 
-/// A `commit -> fulfil -> govern` chained log for `kp` (scores 11).
 fn commit_fulfil_govern(kp: &Ed25519Keypair) -> Vec<Operation<StandingExt>> {
     let by = ChainRoot(kp.public_key().to_bytes());
     let cid = CommitmentId([0xc1; 32]);
@@ -98,8 +78,6 @@ fn commit_fulfil_govern(kp: &Ed25519Keypair) -> Vec<Operation<StandingExt>> {
     vec![op0, op1, op2]
 }
 
-/// Two real p2panda-net peers: A holds a standing log before B connects, B
-/// catches up over space sync, and both fold their stores to the same score.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_moots_converge_on_the_same_scores() {
     let alice_provider = Arc::new(InMemoryProvider::from_seed([40; 32]));
@@ -130,12 +108,9 @@ async fn two_moots_converge_on_the_same_scores() {
         .await
         .expect("bind bob");
 
-    // The standing author is a derived persona key; the transport runs on the
-    // master key. Peer A authors, peer B only receives.
     let author = alice_provider.derive_keypair(b"standing-author").unwrap();
     let author_root = ChainRoot(author.public_key().to_bytes());
 
-    // GossipPeers finds neighbours on the derived overlay topic: tag peers with it.
     let overlay = murm_sync::sync_overlay_topic(MOOT);
     alice_t
         .add_peer(bob_t.endpoint_addr().await.unwrap())
@@ -148,7 +123,6 @@ async fn two_moots_converge_on_the_same_scores() {
         .unwrap();
     bob_t.set_topics(alice_id, &[overlay]).await.unwrap();
 
-    // Alice holds a 3-event standing log before bob connects (offline catch-up).
     let alice_store = StandingStore::in_memory();
     for op in commit_fulfil_govern(&author) {
         alice_store.insert(&op).await.unwrap();
@@ -160,7 +134,6 @@ async fn two_moots_converge_on_the_same_scores() {
     let alice_moot = StandingSession::join(&a_ep, &a_gossip, alice_store, MOOT).await;
     let bob_moot = StandingSession::join(&b_ep, &b_gossip, bob_store, MOOT).await;
 
-    // Bob catches up over space sync and folds the synced log to score 11.
     let converged = tokio::time::timeout(std::time::Duration::from_secs(30), async {
         loop {
             let ledger = bob_moot.ledger(StandingConfig::default()).await.unwrap();
@@ -176,7 +149,6 @@ async fn two_moots_converge_on_the_same_scores() {
         "bob converged on alice's standing score over space sync within the timeout"
     );
 
-    // Both peers compute the identical score from their own stores.
     let alice_score = alice_moot
         .ledger(StandingConfig::default())
         .await
@@ -190,7 +162,6 @@ async fn two_moots_converge_on_the_same_scores() {
     assert_eq!(bob_score, alice_score, "both peers project the same score");
     assert_eq!(bob_score, 11, "+10 fulfil, +1 govern");
 
-    // Real (non-placebo) sync feedback recorded the catch-up.
     let status = bob_moot.joined.sync_status();
     assert!(
         status.ops_received >= 3,
@@ -199,7 +170,6 @@ async fn two_moots_converge_on_the_same_scores() {
     );
     assert!(status.last_activity_ms.is_some());
 
-    // The manual checkpoint returns quickly (already synced).
     let round = bob_moot.joined.resync().await;
     println!(
         "standing resync checkpoint: items_received={}",
@@ -207,10 +177,6 @@ async fn two_moots_converge_on_the_same_scores() {
     );
 }
 
-/// The same convergence, bootstrapped by **ticket** — the host's "connect to
-/// peer" path. Each side parses the other's ticket string (not its raw
-/// `EndpointAddr`), proving `transport::ticket` / `add_peer_ticket` drive a real
-/// Space sync convergence end to end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_moots_converge_bootstrapped_by_ticket() {
     let alice_provider = Arc::new(InMemoryProvider::from_seed([50; 32]));
@@ -242,8 +208,6 @@ async fn two_moots_converge_bootstrapped_by_ticket() {
     let author = alice_provider.derive_keypair(b"standing-author").unwrap();
     let author_root = ChainRoot(author.public_key().to_bytes());
 
-    // Bootstrap by ticket: each side parses the other's ticket (learning its
-    // PeerID + transport info) and tags it on the derived overlay topic.
     let overlay = murm_sync::sync_overlay_topic(MOOT);
     let bob_learns_alice = bob_t
         .add_peer_ticket(&alice_t.ticket().await.unwrap())

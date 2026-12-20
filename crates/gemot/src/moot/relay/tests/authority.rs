@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[tokio::test]
@@ -47,7 +44,6 @@ async fn one_personas_independent_devices_and_concurrent_withdrawal_converge() {
     assert_ne!(a.header.verifying_key, b.header.verifying_key);
     assert_eq!(a.header.seq_num, 0);
     assert_eq!(b.header.seq_num, 0);
-    // The owner can retire A from another replica without A's author counter.
     let withdrawal = second
         .author(&identity(2), PoolEvent::Withdraw { device: DEVICE_A }, 3)
         .await
@@ -71,9 +67,7 @@ async fn membership_and_capability_are_both_required() {
     pool.author(&identity(2), contribution(2, DEVICE_A), 2)
         .await
         .unwrap();
-    // This member is authorized to contribute, but not to consume the service.
     assert!(pool.authorize(root(2), DEVICE_A, TARGET, 3).await.is_err());
-    // This member can consume, but cannot commit device resources to the pool.
     assert!(
         pool.author(&identity(4), contribution(4, DEVICE_B), 3)
             .await

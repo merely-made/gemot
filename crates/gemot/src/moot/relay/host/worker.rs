@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{PoolError, WorkerAuthority};
 use identity::{DeviceKeypair, Ed25519Keypair, IdentityProvider};
 use muniment::Backend;
@@ -18,47 +15,26 @@ use tokio::{
 use transport::security::SetupLimits;
 use transport::security::{ServiceSecurityPolicy, SetupGate};
 
-/// Explicit admission policy for the existing I2P relay application profile.
 pub struct WorkerAdmission {
-    /// Inbound Notochord policy, supplied by its owner.
     pub policy: Arc<LocalNetworkPolicy>,
-    /// Current revocation ledger, shared with the authority owner.
     pub ledger: Arc<RevocationLedger>,
-    /// Secure identity policy; SAM still contributes no carrier identity.
     pub identity: SecureIdentityPolicy,
-    /// Outbound application profile.
     pub profile: ProfileRef,
-    /// Requested recipient service action.
     pub action: RequestedAction,
-    /// Host-selected traffic class.
     pub class: TrafficClass,
 }
-/// This device's carriers for the pool, made by custody under the pool's
-/// labels ([`crate::moot::relay::PoolCarrier`]; dramatis persona document D108).
 pub struct WorkerCarriers {
-    /// The public worker's Noise key, the one the contribution names.
     pub service: DeviceKeypair,
-    /// The private outgoing leg's Noise key. A target admits it by the
-    /// hello's bound proof, signed in custody, rather than by its key.
     pub outbound: DeviceKeypair,
 }
-/// Bounded task ownership. There is at most one additional pending SAM ACCEPT.
 #[derive(Clone, Copy)]
 pub struct WorkerLimits {
-    /// Maximum combined setup/forwarding child tasks, between 1 and 256.
     pub max_tasks: usize,
-    /// Interval between local authority reads; never renews the checkpoint.
     pub refresh_interval: Duration,
-    /// One refresh's storage/authority deadline.
     pub refresh_timeout: Duration,
-    /// Deadline for awaiting aborted children, at most 300 seconds.
     pub shutdown_timeout: Duration,
 }
 impl WorkerLimits {
-    /// Validate task/time bounds before accepting any work.
-    ///
-    /// # Errors
-    /// Refuses invalid task counts, zero durations or overflowing deadlines.
     pub fn validate(&self) -> Result<(), PoolError> {
         if self.max_tasks == 0
             || self.max_tasks > 256
@@ -79,32 +55,23 @@ impl WorkerLimits {
         Ok(())
     }
 }
-/// Why a host-owned worker ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkerStop {
-    /// The owner supplied its stop signal.
     Requested,
-    /// SAM parent session ended.
     Provider,
-    /// Custody, clock, checkpoint or storage became unavailable.
     Authority,
-    /// A bounded authority refresh did not finish.
     RefreshTimeout,
 }
-/// Counter-only shutdown receipt, without routes, lineage or payloads.
 #[derive(Clone, Copy, Debug)]
 pub struct WorkerReport {
     pub reason: WorkerStop,
     pub accepted: u64,
     pub completed: u64,
     pub refused: u64,
-    /// False means this must not be reported as clean shutdown.
     pub drained: bool,
     pub device: DeviceStats,
 }
 
-/// Reusable I2P worker composition. The runner supplies process/configuration,
-/// existing custody and sync lifetime, and awaits `run` at shutdown.
 pub struct I2pWorker<B: Backend + Clone, I: IdentityProvider> {
     authority: WorkerAuthority<B>,
     session: I2pSession,
@@ -125,10 +92,6 @@ where
     B: Backend + Clone + Send + Sync + 'static,
     I: IdentityProvider + 'static,
 {
-    /// Compose existing services; this creates no router, endpoint or group manager.
-    ///
-    /// # Errors
-    /// Refuses unavailable/scoped custody, mismatched routes and invalid limits.
     #[expect(
         clippy::too_many_arguments,
         reason = "Existing authority, custody and resource owners are injected separately"
@@ -190,11 +153,6 @@ where
             admission: Arc::new(admission),
         })
     }
-    /// Serve until owner stop or loss of its current provider/authority binding.
-    /// Stream refusals are counted; sensitive underlying errors are not emitted.
-    ///
-    /// # Errors
-    /// Refuses invalid lifecycle bounds before entering the accept loop.
     pub async fn run(
         self,
         limits: WorkerLimits,

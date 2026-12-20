@@ -1,46 +1,24 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The published-site handoff: Knot's contract with a resident that keeps
-//! serving a completed snapshot after Knot exits.
-//!
-//! Knot selects a completed immutable snapshot and uploads it in bounded
-//! chunks on the resident's [`PUBLISHED_SITE_ROUTE`]. The resident copies it
-//! into its own custody and owns the Gemini listener afterwards. These types
-//! are the intents and payloads both sides name; the listener is the
-//! resident's.
-
 use std::net::SocketAddr;
 
 use serde::{Deserialize, Serialize};
 
-/// The resident route a handoff runs on.
 pub const PUBLISHED_SITE_ROUTE: &str = "published-site-v1";
-/// The projection session the route's intents address.
 pub const PUBLISHED_SITE_SESSION: &str = "djinn.published-site/v1";
 pub const PUBLISHED_SITE_PREPARE_INTENT: &str = "djinn.published-site.prepare";
 pub const PUBLISHED_SITE_CHUNK_INTENT: &str = "djinn.published-site.chunk";
 pub const PUBLISHED_SITE_COMMIT_INTENT: &str = "djinn.published-site.commit";
 pub const PUBLISHED_SITE_STOP_INTENT: &str = "djinn.published-site.stop";
 pub const PUBLISHED_SITE_REMOVE_INTENT: &str = "djinn.published-site.remove";
-/// Largest upload chunk, below the application door's message cap.
 pub const MAX_PUBLISHED_SITE_UPLOAD_CHUNK_BYTES: usize = 64 * 1024;
-/// Most concurrent Gemini connections a listener policy may ask for.
 pub const MAX_GEMINI_CONNECTIONS: u16 = 32;
-/// Longest Gemini request timeout a listener policy may ask for.
 pub const MAX_GEMINI_TIMEOUT_MS: u64 = 30_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GeminiListenerPolicyV1 {
-    /// A loopback port. Zero asks the OS for one on each start.
     pub port: u16,
     pub max_connections: u16,
     pub request_timeout_ms: u64,
-    /// Serving resumes after a resident restart only when this is explicitly true.
     pub resume_on_restart: bool,
 }
 
@@ -84,21 +62,15 @@ pub enum PublishedSiteStateV1 {
     },
 }
 
-/// Read-only status returned through the route's typed snapshot resource.
-/// `resume_on_restart` is policy, separate from the current state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishedSiteStatusV1 {
     pub version: u8,
     pub state: PublishedSiteStateV1,
     pub resume_on_restart: bool,
-    /// A descriptor was removed but its custody lease release must be retried.
     pub retained_custody: Option<[u8; 32]>,
 }
 
-/// A framed upload is intentionally bounded below the app-door message cap.
-/// The resident holds incomplete bytes only in session memory and never
-/// writes a descriptor until `commit` verifies the complete snapshot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublishedSitePrepareV1 {
@@ -116,7 +88,6 @@ pub struct PublishedSiteChunkV1 {
 }
 
 impl PublishedSitePrepareV1 {
-    /// Prepare `snapshot`'s encoded bytes for upload under `policy`.
     pub fn for_snapshot(snapshot: &[u8], policy: GeminiListenerPolicyV1) -> Self {
         Self {
             snapshot_digest: *blake3::hash(snapshot).as_bytes(),
@@ -127,7 +98,6 @@ impl PublishedSitePrepareV1 {
     }
 }
 
-/// `snapshot`'s encoded bytes as the chunks a handoff uploads, in order.
 pub fn upload_chunks(snapshot: &[u8]) -> impl Iterator<Item = PublishedSiteChunkV1> + '_ {
     snapshot
         .chunks(MAX_PUBLISHED_SITE_UPLOAD_CHUNK_BYTES)

@@ -1,58 +1,28 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Host-owned epoch pruning for the lanes that share one [`crate::GroupKeys`].
-//!
-//! Each lane reports what its retained records still need and what it could
-//! release; no lane touches the handle. [`release_epochs`] keeps every epoch
-//! any lane needs, and the current one. The host forgets the rest in its group
-//! session, persists the session, then refreshes the handle from it:
-//!
-//! ```ignore
-//! let reports = [chat.epoch_report(&[]).await?, graph.epoch_report().await?];
-//! let release = release_epochs(inventory, &reports);
-//! session.forget_epochs(&release.release)?;
-//! save(session.to_bytes()?);
-//! keys.replace_from_bytes(&session.data_keyring_state()?)?;
-//! ```
-
 use std::collections::BTreeSet;
 
 use stickleback::{EpochRetentionReason, GroupSecretId};
 
-/// Why one lane keeps one epoch.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EpochNeedReason {
-    /// The sealing epoch is never released.
     Current,
-    /// Chat's retention proposal keeps it.
     Chat(EpochRetentionReason),
-    /// This many retained encrypted-graph records are sealed under it.
     EncryptedGraph { records: usize },
-    /// A lane's report names it neither needed nor releasable.
     Unreported { lane: &'static str },
 }
 
-/// One epoch one lane needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EpochNeed {
     pub epoch: GroupSecretId,
     pub reason: EpochNeedReason,
 }
 
-/// One lane's view of the epochs in its key snapshot. Changes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaneEpochReport {
     pub lane: &'static str,
     pub needed: Vec<EpochNeed>,
-    /// What this lane alone could release.
     pub releasable: Vec<GroupSecretId>,
 }
 
-/// An epoch kept, with every lane's reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldEpoch {
     pub epoch: GroupSecretId,
@@ -61,14 +31,10 @@ pub struct HeldEpoch {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EpochRelease {
-    /// For `GroupSession::forget_epochs`, oldest first.
     pub release: Vec<GroupSecretId>,
     pub retained_with_reasons: Vec<HeldEpoch>,
 }
 
-/// Release an epoch only when it is not current and every report lists it
-/// releasable. `inventory` is oldest first, as
-/// `DataKeyring::epochs_oldest_first`, so its last epoch is current.
 pub fn release_epochs(inventory: &[GroupSecretId], reports: &[LaneEpochReport]) -> EpochRelease {
     let mut outcome = EpochRelease::default();
     for (index, epoch) in inventory.iter().enumerate() {
@@ -100,7 +66,6 @@ pub fn release_epochs(inventory: &[GroupSecretId], reports: &[LaneEpochReport]) 
     outcome
 }
 
-/// The host path the tests drive.
 #[cfg(test)]
 pub(crate) mod host {
     use stickleback::{DataKeyring, GroupSession};
@@ -108,8 +73,6 @@ pub(crate) mod host {
     use super::*;
     use crate::GroupKeys;
 
-    /// Release, forget in the session, persist it, refresh the handle from
-    /// the persisted session.
     pub(crate) fn apply(
         session: &mut GroupSession,
         keys: &GroupKeys,
@@ -144,8 +107,6 @@ mod tests {
     use crate::keys::test_group::{Group, keyring};
     use crate::tests::fingerprint;
 
-    /// Chat and the encrypted graph on one handle, each with a record under
-    /// the founding epoch, then nine rotations and a chat checkpoint.
     struct Lanes {
         group: Group,
         keys: GroupKeys,
@@ -282,13 +243,11 @@ mod tests {
         assert!(session_keys.contains(&lanes.epochs[0]), "positive control");
         assert!(!lanes.keys.current().contains(&unneeded));
 
-        // A refresh after draining a later rotation does not bring it back.
         lanes.group.rotate();
         lanes.keys.replace(keyring(&lanes.group.a));
         assert!(!lanes.keys.current().contains(&unneeded));
         assert_eq!(lanes.keys.current().epoch_count(), 10);
 
-        // Nor does a later invitee's welcome carry it.
         let invitee = lanes.group.invite(0xd4);
         let invited = keyring(&invitee);
         assert!(!invited.contains(&unneeded));

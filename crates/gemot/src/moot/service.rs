@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Aggregate domain service for one Moot.
-//!
-//! This is the application boundary above constitutional governance and the
-//! replicated Moot object store. Commands take seeds and domain values, persist
-//! through the shared processor, and return plain receipts and snapshots.
-
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -58,9 +46,6 @@ const CONSTITUTION_EVIDENCE_VERSION: u16 = 1;
 const DELEGATION_EVIDENCE_VERSION: u16 = 1;
 const DOMAIN_EVIDENCE_VERSION: u16 = 1;
 
-/// Prefer the Standing file for new state, but keep the renamed domain able to
-/// read an existing Tessera corpus. The wire structs retain their exact serde
-/// layout, so no lossy rewrite or offline compaction is needed for this bridge.
 fn standing_store_path(directory: &Path) -> PathBuf {
     let standing = directory.join("standing.redb");
     if standing.exists() {
@@ -71,9 +56,6 @@ fn standing_store_path(directory: &Path) -> PathBuf {
     }
 }
 
-/// Stable privacy and radio-budget priorities for an importable Moot drop.
-/// Every selected record remains full-bodied because a signed log with a
-/// missing body cannot safely reconstruct governance or roster state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MootDropSelector {
     pub checkpoint_priority: u32,
@@ -134,7 +116,6 @@ struct DomainEvidence {
     flora_operations: Vec<DropRecord>,
 }
 
-/// Retention settings supplied by the Moot's governed configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootRetentionSettings {
     pub revision: PolicyRevision,
@@ -158,7 +139,6 @@ impl MootRetentionSettings {
     }
 }
 
-/// Latest accepted checkpoint, presented without wire-operation types.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootCheckpointSnapshot {
     pub operation: [u8; 32],
@@ -169,31 +149,19 @@ pub struct MootCheckpointSnapshot {
     pub at_ms: u64,
 }
 
-/// Readable current state of one Moot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootSnapshot {
     pub moot_id: MootId,
     pub governance: MootGovernanceSnapshot,
-    /// Signed, converged membership and its retained-operation health.
     pub membership: MootGroupSnapshot,
     pub roster: MootRoster,
     pub checkpoint: Option<MootCheckpointSnapshot>,
-    /// Signed delegated certificates retained in the current authority fold.
     pub delegated_certificates: usize,
-    /// Signed Standing operations retained for the Moot's trust projection.
     pub standing_operations: usize,
-    /// Retained Tulpa facts and their effective adopted versions.
     pub tulpa: TulpaProjection,
-    /// Retained federated-LoRA facts and compatibility-checked candidates.
     pub flora: FloraProjection,
 }
 
-/// A request to evaluate one capability-scoped community action.
-///
-/// `subject` is the stable persona-chain root, not the signing key of a single
-/// device or session. The capability path remains opaque to Gemot: Meadowcap,
-/// a p2panda group-state adapter, or a local policy provider may each give it
-/// its own structural meaning.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootAuthorizationRequest {
     pub subject: [u8; 32],
@@ -201,34 +169,16 @@ pub struct MootAuthorizationRequest {
     pub at_ms: u64,
 }
 
-/// Inputs supplied by the Moot's membership and capability authority.
-///
-/// The provider answers structural access and supplies the current Standing
-/// facts. Its `facts.is_member` field is the single membership input for a
-/// members-only constitution; `capability_covers` is the corresponding scoped
-/// live decision. [`Moot::authorize_constitution_grant`] intersects it with the
-/// signed constitutional grant state. Key material never crosses this API: a
-/// group-key engine may back the provider later without putting decryption
-/// authority in Gemot.
 #[derive(Clone, Debug, Default)]
 pub struct MootAuthorizationInputs {
     pub capability_covers: bool,
     pub facts: StandingFacts,
 }
 
-/// Supplies membership, scoped-capability, and reputation facts at the Moot
-/// authorization seam.
-///
-/// This is deliberately an injected read boundary. The signed constitution
-/// chooses the admission policy; the provider is the replaceable source of
-/// current group membership and grants. A future p2panda group-state/key
-/// adapter belongs here, rather than in the constitution fold or Standing log.
 pub trait MootAuthorizationProvider {
     fn inputs(&self, request: &MootAuthorizationRequest) -> MootAuthorizationInputs;
 }
 
-/// Result of an object command. The operation id is enough for citations and
-/// outbox tracking while the p2panda operation remains inside the store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootCommandReceipt {
     pub operation: [u8; 32],
@@ -236,7 +186,6 @@ pub struct MootCommandReceipt {
     pub snapshot: MootSnapshot,
 }
 
-/// The replicated lane an authored command must be published on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MootLane {
     Membership,
@@ -246,8 +195,6 @@ pub enum MootLane {
     Flora,
 }
 
-/// A signed operation recovered from a command receipt for host-side live
-/// publication. Gemot stays transport-neutral; the host owns the typed handle.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MootOutboundOperation {
     Membership(p2panda_core::Operation<MootGroupExt>),
@@ -257,7 +204,6 @@ pub enum MootOutboundOperation {
     Flora(p2panda_core::Operation<FloraExt>),
 }
 
-/// Native-drop import result plus the refreshed materialized view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootDropImportReceipt {
     pub import: DropImportReport,
@@ -270,7 +216,6 @@ pub struct MootDropImportReceipt {
     pub snapshot: MootSnapshot,
 }
 
-/// Aggregate Moot service failure.
 #[derive(Debug, thiserror::Error)]
 pub enum MootError {
     #[error(transparent)]
@@ -357,7 +302,6 @@ impl AuthorityProvider for CurrentCollectionAuthority<'_> {
     }
 }
 
-/// One Moot's constitutional and replicated object services.
 #[derive(Clone)]
 pub struct Moot<B> {
     moot_id: MootId,
@@ -371,7 +315,6 @@ pub struct Moot<B> {
     retention: MootRetentionSettings,
 }
 
-/// Durable redb-backed aggregate Moot service.
 pub type MootFile = Moot<RedbBackend>;
 
 impl Moot<MemoryBackend> {
@@ -391,8 +334,6 @@ impl Moot<MemoryBackend> {
 }
 
 impl Moot<RedbBackend> {
-    /// Open one Moot beneath `directory`. Governance and object data use
-    /// separate redb files while presenting one domain service.
     pub async fn open(
         directory: impl AsRef<Path>,
         moot_id: MootId,
@@ -429,10 +370,6 @@ impl Moot<RedbBackend> {
         Ok(service)
     }
 
-    /// Reopen one already-founded Moot beneath `directory`.
-    ///
-    /// The governance founder is recovered from the retained signed genesis,
-    /// keeping product bindings free of an independently asserted root key.
     pub async fn open_existing(
         directory: impl AsRef<Path>,
         moot_id: MootId,
@@ -469,47 +406,38 @@ impl<B: Backend + Clone> Moot<B> {
         self.moot_id
     }
 
-    /// Constitution lane for host-composed space sync publication.
     pub fn constitution_store(&self) -> MunimentStore<B, ConstitutionExt> {
         self.governance.sync_store()
     }
 
-    /// Lower store boundary for host-composed space sync and native-drop adapters.
     pub fn object_store(&self) -> &MootStore<B> {
         &self.objects
     }
 
-    /// Lower store boundary for a host-composed Standing space sync session.
     pub fn standing_store(&self) -> &StandingStore<B> {
         &self.standing
     }
 
-    /// Lower store boundary for the social Tulpa lane.
     pub fn tulpa_store(&self) -> &TulpaStore<B> {
         &self.tulpa
     }
 
-    /// Lower store boundary for the FLORA receipt lane.
     pub fn flora_store(&self) -> &FloraStore<B> {
         &self.flora
     }
 
-    /// Independent delegation lane for host-composed space sync publication.
     pub fn delegation_store(&self) -> &MootDelegationStore<B> {
         &self.delegations
     }
 
-    /// The governance service, for the constitution lane's accept path.
     pub fn governance(&self) -> &MootGovernance<B> {
         &self.governance
     }
 
-    /// Independent membership lane for host-composed space sync publication.
     pub fn membership_store(&self) -> &MootGroupStore<B> {
         &self.membership
     }
 
-    /// Current effective p2panda-auth membership.
     pub async fn membership(&self) -> Result<MootGroup, MootError> {
         Ok(self.membership.group().await?)
     }

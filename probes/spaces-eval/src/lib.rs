@@ -1,16 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-
-//! R25 probe: p2mere-spaces 0.12 against Gemot's `MootGroup` and Stickleback's group
-//! session and lane. Each test name starts with its R25 criterion number:
-//! 1 concurrent add and remove, 2 nested devices, 3 key rotation, 4 offline
-//! revoked peers, 5 cold reopen, 6 Muniment storage without SQLite, 7 durable-data
-//! versus forward-secrecy profile. `spaces_side.rs` runs spaces, `family_side.rs`
-//! the current code, `storage_graph.rs` reads the dependency graph.
-//!
-//! The probe is its own workspace and joins no default build. It carries a map
-//! store ([`mapstore::MapStore`]) that implements the six store traits `Manager`
-//! needs, so every spaces test runs without SQLite at runtime.
-
 pub mod mapstore;
 
 use p2core::traits::{Digest, Provenance};
@@ -25,8 +12,6 @@ use p2spaces::{Config, Credentials, Forge, MemberStatus, SpacesArgs};
 
 pub type TestConditions = ();
 
-/// A signed spaces message for the map store. The upstream test message lives
-/// behind the SQLite test-helper feature.
 #[derive(Clone, Debug)]
 pub struct TestOperation(Operation<SpacesArgs<TestConditions>>);
 
@@ -86,7 +71,6 @@ impl Forge<TestConditions> for MapForge {
 pub type MapManager = Manager<MapStore, MapForge, TestConditions>;
 pub type MapManagerError = ManagerError<MapForge, TestConditions>;
 
-/// One spaces peer: manager over a map store.
 pub struct MapPeer {
     pub manager: MapManager,
     pub store: MapStore,
@@ -100,7 +84,6 @@ impl MapPeer {
         Self::reopen(MapStore::default(), credentials, rng)
     }
 
-    /// Cold start: a fresh manager over whatever the store already holds.
     pub fn reopen(store: MapStore, credentials: Credentials, rng: Rng) -> Self {
         let forge = MapForge {
             store: store.clone(),
@@ -131,7 +114,6 @@ impl MapPeer {
         }
     }
 
-    /// Hand a peer's operation to this peer's store, then to its manager.
     pub async fn receive(
         &self,
         operation: &TestOperation,
@@ -141,7 +123,6 @@ impl MapPeer {
     }
 }
 
-/// Everyone learns everyone's key bundle (bundles travel as ordinary messages).
 pub async fn exchange_bundles(peers: &[&MapPeer]) {
     for peer in peers {
         let me = peer.me().await.unwrap();

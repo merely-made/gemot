@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use transport::i2p::{Bridge, Key};
 
@@ -25,8 +22,6 @@ pub(super) async fn run_on_routers(
     second_bridge: Bridge,
     seconds: u64,
 ) {
-    // Distinct providers are required by the live caller. The scripted caller
-    // intentionally uses one fixture and makes no public-I2P claim.
     let client = session(client_bridge, false).await;
     println!("MURM_POOL_SESSION_READY client");
     let target_session = session(client_bridge, true).await;
@@ -70,8 +65,6 @@ pub(super) async fn run_on_routers(
     let target_host = recipient(target_session.clone(), seconds);
     tokio::time::sleep(Duration::from_millis(20)).await;
     if client_bridge.addr() != worker_bridge.addr() || client_bridge.addr() != second_bridge.addr() {
-        // Publication/build readiness is distinct from application admission.
-        // These probes send no application payload and retry only through I2P.
         warmup(&client, &first_route, "ingress-a").await;
         warmup(&client, &second_route, "ingress-b").await;
         let target = I2pRoute {

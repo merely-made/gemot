@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Signed p2panda wire form for independent delegation statements.
-
 use identity::Ed25519Keypair;
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use p2panda_core::operation::validate_operation;
@@ -15,25 +7,19 @@ use stickleback::{SigningRefusal, WriterKey, header_by};
 
 use super::MootDelegationEvent;
 
-/// Signed address of a Moot delegation operation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MootDelegationExt {
-    /// Moot whose grant lane carries the statement.
     pub moot_id: [u8; 32],
 }
 
-/// Malformed delegation operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum MootDelegationWireError {
-    /// Delegation operations always carry a body.
     #[error("delegation operation has no body")]
     MissingBody,
-    /// Body is not a delegation statement.
     #[error("delegation operation body is malformed")]
     Malformed,
 }
 
-/// Sign a delegation statement at one position in its derived-key log.
 pub fn to_operation(
     keypair: &Ed25519Keypair,
     moot_id: [u8; 32],
@@ -44,7 +30,6 @@ pub fn to_operation(
     to_operation_seed(keypair.to_seed(), moot_id, event, seq_num, backlink)
 }
 
-/// Provider-neutral form of [`to_operation`].
 pub fn to_operation_seed(
     signing_seed: [u8; 32],
     moot_id: [u8; 32],
@@ -62,12 +47,6 @@ pub fn to_operation_seed(
     .expect("an in-process key signs")
 }
 
-/// [`to_operation_seed`], signed by `key` wherever it is held (dramatis
-/// persona document D92).
-///
-/// # Errors
-///
-/// [`SigningRefusal`]: the key did not sign.
 pub fn to_operation_by(
     key: &dyn WriterKey,
     moot_id: [u8; 32],
@@ -90,7 +69,6 @@ pub fn to_operation_by(
     })
 }
 
-/// Decode a statement without independently verifying either signature layer.
 pub fn from_operation(
     operation: &Operation<MootDelegationExt>,
 ) -> Result<MootDelegationEvent, MootDelegationWireError> {
@@ -101,7 +79,6 @@ pub fn from_operation(
     decode_cbor_strict(body.to_bytes().as_slice()).map_err(|_| MootDelegationWireError::Malformed)
 }
 
-/// Verify the p2panda header and body commitment.
 pub fn verify(operation: &Operation<MootDelegationExt>) -> bool {
     validate_operation(operation).is_ok() && operation.hash == operation.header.hash()
 }

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[tokio::test]
@@ -430,20 +424,6 @@ async fn reopened_checkpoint_does_not_resurrect_a_late_withdrawn_share() {
     assert_eq!(withdrawal.header.seq_num, 1);
 }
 
-/// The intake paths do NOT all return the same decision, and that is
-/// deliberate — this pins the one place they diverge so it cannot be
-/// "cleaned up" into agreement.
-///
-/// `MootPolicy` carries `allow_historical_checkpoint_authority` and
-/// `allow_historical_prune`: `false` for live processing and plain-drop
-/// import, `true` for the aggregate carrier. An aggregate drop bootstraps
-/// a fresh peer *through a rotated checkpoint chain*, so it must accept a
-/// prune naming a checkpoint that has since been superseded — exactly what
-/// live intake must reject as stale, because on a live peer that prune
-/// would destroy history against outdated authority.
-///
-/// One store, one operation, two paths, two answers. Phase B's "same
-/// decision for one operation corpus" holds for everything else.
 #[tokio::test]
 async fn aggregate_import_admits_the_historical_prune_that_live_intake_rejects() {
     let authority = keypair(1);
@@ -472,8 +452,6 @@ async fn aggregate_import_admits_the_historical_prune_that_live_intake_rejects()
         .await
         .unwrap();
 
-    // Two checkpoints: the second supersedes the first, so a prune naming
-    // the first is historical.
     let first = store.build_checkpoint(MOOT, 10).await.unwrap();
     let superseded = store
         .author(
@@ -497,8 +475,6 @@ async fn aggregate_import_admits_the_historical_prune_that_live_intake_rejects()
         .await
         .unwrap();
 
-    // Build the prune WITHOUT accepting it: checkpoints ride their own
-    // log, so the events log still ends at `joined`.
     let prune = to_prune_operation_seed(
         authority.to_seed(),
         MOOT,
@@ -508,7 +484,6 @@ async fn aggregate_import_admits_the_historical_prune_that_live_intake_rejects()
         Some(*joined.hash.as_bytes()),
     );
 
-    // Live intake: refused, and nothing moved.
     let before = store.ops(MOOT).await.unwrap().len();
     let error = store
         .accept(MOOT, &prune)
@@ -525,8 +500,6 @@ async fn aggregate_import_admits_the_historical_prune_that_live_intake_rejects()
         "a refused prune leaves the live store unchanged"
     );
 
-    // The aggregate carrier: the same operation, admitted, because a
-    // bootstrapping peer has to walk the whole rotated chain.
     let report = store
         .import_drop_records(
             MOOT,

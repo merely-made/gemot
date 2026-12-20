@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::moot::constitution::{CapabilityGrant, ConstitutionRules};
 use crate::moot::{
@@ -31,7 +28,6 @@ fn identity(seed: u8) -> InMemoryProvider {
 fn root(seed: u8) -> [u8; 32] {
     identity(seed).master_public_key().to_bytes()
 }
-/// The carrier `seed`'s machine holds for the pool, as custody would make it.
 fn carrier(seed: u8, role: PoolCarrier) -> identity::DeviceKeypair {
     let keys = identity::InMemoryDeviceKeys::from_seed([seed; 32]);
     role.keypair(&keys, identity::PersonaId::for_master(&root(seed)), POOL)
@@ -240,7 +236,6 @@ async fn independently_signed_contributors_reorder_duplicate_and_withdraw() {
             .await
             .is_err()
     );
-    // One owner cannot withdraw another's contribution.
     replica
         .author(&identity(3), PoolEvent::Withdraw { device: DEVICE_A }, 5)
         .await
@@ -368,7 +363,6 @@ async fn key_rotation_requires_existing_group_epoch_and_plaintext_is_not_stored(
         source(old_keys),
     )
     .unwrap();
-    // A different group session with the same application group ID has no epoch.
     assert!(
         keyless
             .accept(&sender.operations().await.unwrap()[0], 3)

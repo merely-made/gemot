@@ -1,7 +1,3 @@
-//! An explicit Micron request client. Knot's local publisher stays static; a
-//! user supplies a reachable Reticulum TCP interface for a separately operated
-//! remote request handler.
-
 use retinue::{
     endpoint::Endpoint,
     hash::AddressHash,
@@ -14,9 +10,6 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-/// Request bounds for Micron submission. `map_limits` is available when the
-/// optional `retinue` feature is enabled; backend-free builds expose only the
-/// transport-independent timeout and response-size bounds through the stub.
 #[derive(Clone, Copy, Debug)]
 pub struct MicronSubmissionConfig {
     pub timeout: Duration,
@@ -34,8 +27,6 @@ impl Default for MicronSubmissionConfig {
     }
 }
 
-/// A reviewed native request. `target` must name both an announced destination
-/// and an absolute request path; local `:/` aliases have no standalone meaning.
 pub struct PreparedMicronRequest {
     target: String,
     destination: AddressHash,
@@ -70,9 +61,6 @@ impl PreparedMicronRequest {
         &self.target
     }
 
-    /// One explicit request over the caller-configured TCP interface. A timeout
-    /// after bytes leave the process has an unknown remote outcome; callers must
-    /// not retry automatically.
     pub async fn send(
         self,
         interface: SocketAddr,
@@ -107,14 +95,7 @@ impl PreparedMicronRequest {
                 .request_raw(self.destination, peer, &packed)
                 .await
                 .map_err(|error| error.to_string())?;
-            // Flush the Resource acknowledgement before abrupt Endpoint::Drop.
-            // The enclosing timeout bounds this graceful shutdown as well.
             endpoint.shutdown(config.timeout).await;
-            // Check the received bytes before decoding. An oversized reply
-            // arrives as a single Resource that Response::unpack rejects, so a
-            // post-unpack-only cap reported "invalid response" for what is
-            // really a size refusal (2026-09-13 headed acceptance, finding 3).
-            // The envelope allowance is a decode bound, not a wire ceiling.
             if received.packed.len() > config.max_response_bytes.saturating_add(64) {
                 return Err(format!(
                     "Remote Micron response exceeds {} bytes",
@@ -252,8 +233,6 @@ mod tests {
         server.close();
     }
 
-    /// An oversized Resource reply must name the cap, not report a decode
-    /// failure: the pre-decode check runs on the received bytes.
     #[tokio::test]
     async fn an_oversized_resource_reply_is_refused_by_size_not_as_invalid() {
         let server = Arc::new(Endpoint::new(PrivateIdentity::from_secret_bytes(

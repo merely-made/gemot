@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use gemot::moot::constitution::{CapabilityGrant, ConstitutionRules};
 use gemot::moot::{MOOT_ACT_ACTION, MOOT_DELEGATION_DOMAIN, MootAuthority, MootDelegations};
@@ -143,8 +137,6 @@ impl CommonsAuthority for FixedAuthority {
     }
 }
 
-/// Two bound transports tagged with each other on the container's overlay
-/// topic (the two-peer bootstrap mesh and gemot already use).
 async fn two_peers() -> (IrohOverlay, IrohOverlay) {
     let alice_provider = Arc::new(InMemoryProvider::from_seed([90; 32]));
     let bob_provider = Arc::new(InMemoryProvider::from_seed([91; 32]));

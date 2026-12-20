@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Site-log authority: a reader holding only an Ed25519 log key verifies a
-//! chain of Stickleback editions and opens the snapshot the newest one names.
-//!
-//! No Gemot membership, Moot replica, carrier or provider identity is
-//! involved; the key is the anchor and the log decides. Verification is
-//! relative to the evidence supplied. A chain that ends early still verifies,
-//! with [`EvidenceScope::SuppliedHistoryOnly`]. [`SiteLogHistory`] remembers
-//! the head per key, so later reads refuse known rollback and equivocation.
-//! This is the ordinary-site authority; governed sites use the Gemot adapter
-//! behind the `publication` feature.
-
 use std::fmt;
 
 use muniment::Backend;
@@ -27,15 +10,12 @@ use stickleback::edition::{
 use crate::remembered::{Authority, EvidenceScope, ReaderObservation, Remembered, RememberedError};
 use crate::{MAX_ENCODED_SNAPSHOT_BYTES, PublishedSnapshotV1};
 
-/// The anchor for an ordinary site: any Ed25519 public key. It may be an
-/// unassociated, associated or root key; this module does not care which.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SiteLogTrust {
     pub log_key: [u8; 32],
 }
 
-/// Caller-owned bounds.
 #[derive(Clone, Copy, Debug)]
 pub struct SiteLogLimits {
     pub max_evidence_bytes: usize,
@@ -53,17 +33,10 @@ impl Default for SiteLogLimits {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SiteLogError {
-    /// The log failed verification: bad signature or body, a foreign signer,
-    /// a gap, or an equivocation.
     Edition(EditionError),
-    /// The newest edition does not name a site snapshot.
     NotASite,
-    /// The snapshot bytes are over the limit or not canonical snapshot V1.
     Snapshot(String),
-    /// The snapshot is not the one the newest known edition names and does not
-    /// belong to any edition in the log.
     SnapshotMismatch,
-    /// The snapshot belongs to an older edition than the newest known one.
     Rollback { head_seq: u32, snapshot_seq: u32 },
 }
 
@@ -88,20 +61,14 @@ impl fmt::Display for SiteLogError {
 }
 impl std::error::Error for SiteLogError {}
 
-/// Failure of a remembered site-log read.
 pub type SiteLogHistoryError = RememberedError<SiteLogError>;
 
-/// A snapshot opened under a verified chain.
 #[derive(Clone, Debug)]
 pub struct VerifiedEdition {
-    /// The newest edition the evidence showed, which named the snapshot.
     pub edition: Edition,
-    /// Editions in the verified chain, counting this one.
     pub chain_len: usize,
     pub snapshot: PublishedSnapshotV1,
     pub evaluated_at_ms: u64,
-    /// What history the verdict covers. Neither value proves the edition is
-    /// the newest that exists.
     pub scope: EvidenceScope,
 }
 
@@ -139,11 +106,6 @@ fn open_head(chain: &EditionChain, snapshot_bytes: &[u8]) -> Result<VerifiedEdit
     })
 }
 
-/// Verify supplied evidence and snapshot bytes against a log key alone, with
-/// no remembered state. Success is relative to the supplied chain.
-///
-/// # Errors
-/// Fails on any chain, snapshot or rollback refusal in [`SiteLogError`].
 pub fn verify_site_log(
     trust: &SiteLogTrust,
     evidence: &[u8],
@@ -198,9 +160,6 @@ impl Authority for SiteLogAuthority {
     }
 }
 
-/// Remembered head per log key. Older evidence merges into the remembered
-/// chain, never replaces it; two editions at one position refuse as
-/// equivocation, and an older snapshot refuses as rollback.
 pub struct SiteLogHistory<B> {
     store: Remembered<B, SiteLogAuthority>,
 }
@@ -212,11 +171,6 @@ impl<B: Backend + Sync> SiteLogHistory<B> {
         }
     }
 
-    /// Verify and durably remember a chain even if no snapshot is opened.
-    ///
-    /// # Errors
-    /// Fails on chain refusal, equivocation, clock rollback, capacity,
-    /// corrupt remembered state or a concurrent change.
     pub async fn observe(
         &self,
         evidence: &[u8],
@@ -225,11 +179,6 @@ impl<B: Backend + Sync> SiteLogHistory<B> {
         Ok(self.store.observe(evidence, at_ms).await?.0)
     }
 
-    /// Remember the chain first, then open the snapshot against the merged
-    /// head. A refused snapshot may still have advanced remembered authority.
-    ///
-    /// # Errors
-    /// As [`observe`](Self::observe), plus snapshot refusals and rollback.
     pub async fn verify(
         &self,
         evidence: &[u8],

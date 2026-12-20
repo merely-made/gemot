@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 #[path = "workflow/common.rs"]
 mod common;
 #[path = "workflow/history.rs"]
@@ -101,7 +100,6 @@ async fn names_conflicts_rename_pin_and_read_access_are_independent() {
 async fn exact_consent_reviews_replay_conflicts_and_settlement() {
     let (moot, share) = fixture().await;
     let agreement = agree(&moot).await;
-    // Repeated consent refers to one agreement and cannot duplicate recognition.
     moot.work_for_identity(
         &person(8),
         event(WorkAction::Accept { offer: agreement }, 6),
@@ -295,7 +293,6 @@ async fn drop_restart_missing_dependencies_handoff_and_revocation() {
         .await
         .unwrap();
     assert_eq!(receiver.work_view(WORK, 20).await.unwrap(), before);
-    // Cancellation persists independently; replacement needs successor consent.
     receiver
         .work_for_identity(
             &person(8),
@@ -427,7 +424,6 @@ async fn concurrent_offers_can_be_resolved_by_declining_an_exact_offer() {
         .await
         .unwrap();
     assert!(moot.work_view(WORK, 7).await.unwrap().conflict);
-    // Declining an unaccepted offer is distinct from consent to another offer.
     moot.work_for_identity(
         &person(8),
         event(
@@ -454,7 +450,6 @@ async fn concurrent_offers_can_be_resolved_by_declining_an_exact_offer() {
             .await
             .is_err()
     );
-    // Replayed remote consent cannot revive an offer already declined.
     moot.object_store()
         .author_for_identity(
             &person(8),

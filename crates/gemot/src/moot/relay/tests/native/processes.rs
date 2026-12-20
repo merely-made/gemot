@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Separate-process data-plane qualification. Parent-owned policy injection
-//! uses private test IPC; network coordination is qualified in the sibling test.
-
 use super::*;
 use std::io::{BufRead, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -103,7 +97,6 @@ fn emit(prefix: &str, value: &str) {
     std::io::stdout().flush().unwrap();
 }
 
-// Only the parent fixture supplies ROLE_ENV. Ordinary runs execute no role.
 #[test]
 fn subprocess_role() {
     let Ok(role) = std::env::var(ROLE_ENV) else {
@@ -217,15 +210,10 @@ async fn native_processes_keep_pool_identity_across_worker_loss_and_revocation()
     first.child.kill().unwrap();
     let _ = first.child.wait();
     assert!(matches!(
-        // Abrupt UDP process death relies on the carrier's 30-second idle
-        // detector; it cannot send a connection-close frame. Require an actual
-        // read error inside that bound with scheduling slack.
         timeout(Duration::from_secs(40), a.read_u8()).await,
         Ok(Err(_))
     ));
     let now_ms = 10 + started.elapsed().as_millis() as u64;
-    // The surviving worker's bounded authority snapshot may have expired while
-    // the carrier detected abrupt loss. Re-read authority before offering work.
     second.allow(
         pool.authorize(root(4), DEVICE_B, TARGET, now_ms)
             .await

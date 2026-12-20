@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Exact offers and worker consent, distinct from evidence, review and settlement.
 mod fold;
 use super::namespace::CollectionTarget;
 use super::{RecordId, canonical_ids, hex, text};
@@ -11,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Compensation {
     None,
-    /// An external contract identifier. Acceptance never executes a payment.
     External {
         contract: RecordId,
         description: String,
@@ -32,12 +29,9 @@ pub struct WorkTerms {
     pub starts_at_ms: u64,
     pub ends_at_ms: u64,
     pub max_bytes: u64,
-    /// Frozen reviewers; each identity counts at most once per submission.
     pub reviewers: Vec<RecordId>,
     pub approvals_required: u16,
     pub compensation: Compensation,
-    /// Optional existing worker-owned Standing commitment. Review and reward
-    /// remain separate commands; None is an ordinary unpaid completion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing_commitment: Option<mien::CommitmentId>,
     pub max_renewals: u16,
@@ -96,13 +90,10 @@ impl WorkTerms {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WorkAction {
-    /// Replacement is a renewal or handoff after explicit cancellation of the
-    /// predecessor. The new worker must consent before the replacement activates.
     Offer {
         terms: WorkTerms,
         replaces: Option<RecordId>,
     },
-    /// The signed acceptance names exact immutable offer bytes by operation hash.
     Accept {
         offer: RecordId,
     },
@@ -123,14 +114,12 @@ pub enum WorkAction {
         agreement: RecordId,
         reason: String,
     },
-    /// Signed observation is evidence for review, not independently verified availability.
     Observe {
         agreement: RecordId,
         window: u32,
         manifest: RecordId,
         bytes: u64,
     },
-    /// Settlement result is independent of acceptance; failure preserves accepted work.
     Settlement {
         submission: RecordId,
         receipt: RecordId,
@@ -235,8 +224,6 @@ pub struct AcceptedWork {
     pub standing_commitment: Option<mien::CommitmentId>,
 }
 impl WorkView {
-    /// All required service windows must have one unambiguous accepted result.
-    /// This receipt grants neither publication nor payment nor Standing.
     pub fn accepted_work(&self, agreement: RecordId) -> Option<AcceptedWork> {
         if self.conflict {
             return None;

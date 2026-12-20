@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Audience-bound catalogue payloads using Stickleback's group data encryption.
-//! Routing and epoch ids remain visible. Old recipients can retain old plaintext.
 use super::*;
 use stickleback::{DataKeyring, GroupCiphertext};
 const WIRE: &[u8; 4] = b"GCA2";
@@ -132,8 +129,6 @@ pub fn open_cache(
     bytes: &[u8],
     max_entries: usize,
 ) -> Result<CatalogueDirectory, String> {
-    // Retained old epochs reopen a journal after rotation. Wire ingress above
-    // requires the current epoch, and listing still checks present authority.
     let payload = open(CACHE, moot, None, keys, bytes, MAX_CACHE_BYTES, false)?;
     let directory = CatalogueDirectory::decode(&payload, max_entries)?;
     directory.require_audience(Some(CatalogueAudience { members_of: moot }))?;

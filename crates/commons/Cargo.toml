@@ -69,7 +69,6 @@ proptest = "1"
 serde_json = "1"
 tempfile = "3"
 
-# SyncLane, for the stream sync tests.
 [dev-dependencies.murm-sync]
 workspace = true
 features = [

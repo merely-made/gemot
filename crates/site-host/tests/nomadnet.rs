@@ -35,8 +35,6 @@ async fn micron_serves_saved_bytes_replaces_snapshot_and_closes_interface() {
         fs::write(&path, &large).unwrap();
         server.replace(site.publication().unwrap()).unwrap();
         assert_eq!(session.request(&request).await.unwrap().data, large);
-        // A proof confirms Resource bytes, but does not authorize closing the
-        // peer's reusable page link or discarding its next request.
         fs::write(&path, original).unwrap();
         server.replace(site.publication().unwrap()).unwrap();
         assert_eq!(session.request(&request).await.unwrap().data, original);

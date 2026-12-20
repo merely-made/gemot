@@ -1,18 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// M3: two members edit one container **while partitioned**, then
-/// reconverge over real space sync reconciliation.
-///
-/// This is the first time the M1/M2 merge rules are exercised over a lane
-/// rather than a hand-built journal. Both members mint an edge before they
-/// can see each other, which is exactly the case that collided before
-/// `EdgeId` became `(writer, counter)`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_partitioned_members_converge_on_one_container() {
     let (alice_t, bob_t) = two_peers().await;
@@ -25,8 +12,6 @@ async fn two_partitioned_members_converge_on_one_container() {
         "each replica writes under its own identity"
     );
 
-    // ── Partitioned: neither has joined a space yet, so neither can see
-    // the other's edits. Both insert a pair and connect it. ──
     let author = Author::new("ui");
     let a_edge = {
         let a = author.clone();
@@ -80,7 +65,6 @@ async fn two_partitioned_members_converge_on_one_container() {
         "and the ids still differ, because the writer half separates them"
     );
 
-    // ── Reconnect: join the space on both sides and let space sync reconcile. ──
     let (a_ep, a_gossip) = alice_t.space_parts().expect("alice sync parts");
     let a_store = alice.sync_store();
     let alice_space = JoinedSpace::join::<_, u64, _, _>(
@@ -113,7 +97,6 @@ async fn two_partitioned_members_converge_on_one_container() {
     .await
     .expect("bob joins");
 
-    // ── Converge: both graphs hold all four nodes and both edges. ──
     let converged = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let a = alice.materialize().await.unwrap();
@@ -145,15 +128,11 @@ async fn two_partitioned_members_converge_on_one_container() {
                 "{who} is missing {id}"
             );
         }
-        // The M1 payoff, over a real lane: two concurrently-minted edges
-        // stay separately addressable, so either can be retracted by name.
         let a_key = g.edge_key(a_edge).expect("alice's edge addressable");
         let b_key = g.edge_key(b_edge).expect("bob's edge addressable");
         assert_ne!(a_key, b_key, "{who}: each id names a different edge");
     }
 
-    // Bob now edits Alice's synced state, not a private Bob-only graph,
-    // and publishes that causally-later edit over the live lane.
     let retract = bob
         .edit(|g| {
             assert!(
@@ -236,8 +215,6 @@ async fn partitioned_edits_to_different_facets_merge_without_node_translation() 
     }
 }
 
-/// Before blaming a lane: a replica must be able to fold back its own
-/// stored edits. If this fails, `materialize` is wrong, not sync.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_replica_folds_back_its_own_edits() {
     let author = Author::new("ui");

@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Reusable sans-I/O control grammar and deterministic fold for a two-person Commons call.
-//!
-//! Retained invitations and sparse terminal facts are Commons records. Ringing,
-//! acceptance, media negotiation, mute state, and reconnect state are expiring
-//! live controls. This module owns neither admission nor audio I/O: A1 admits
-//! the control stream through Notochord, and A2 selects device and codec
-//! dependencies from a measured loopback probe.
-
 use std::collections::{BTreeMap, btree_map::Entry};
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +10,6 @@ pub type CallId = [u8; 32];
 pub type SpaceId = [u8; 32];
 pub type ParticipantId = [u8; 32];
 
-/// The durable fact which lets an offline member discover a call attempt.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallInvitation {
     pub version: u16,
@@ -59,9 +44,6 @@ impl CallInvitation {
     }
 }
 
-/// The optional durable history fact for one terminal outcome.
-///
-/// `observed_at_ms` is display metadata. It never settles concurrent facts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallTerminalFact {
     pub version: u16,
@@ -72,16 +54,12 @@ pub struct CallTerminalFact {
     pub observed_at_ms: u64,
 }
 
-/// The Commons facts used by the call product. Live control frames are not
-/// members of this enum and are never retained by this fold.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RetainedCallFact {
     Invitation(CallInvitation),
     Terminal(CallTerminalFact),
 }
 
-/// A format description only. A2 chooses actual codec implementations after
-/// measuring the local audio path.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AudioParameters {
     pub codec: String,
@@ -104,10 +82,6 @@ impl AudioParameters {
     }
 }
 
-/// One expiring live call-control frame.
-///
-/// `sequence` is monotone only for `sender`. Cross-participant wall-clock or
-/// sequence comparisons are deliberately absent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallControlFrame {
     pub version: u16,
@@ -225,8 +199,6 @@ impl CallParticipantState {
     }
 }
 
-/// Visible state derived from the retained invitation and an unordered set of
-/// live frames.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallProjection {
     pub call_id: CallId,
@@ -236,8 +208,6 @@ pub struct CallProjection {
     pub participants: Vec<CallParticipantState>,
 }
 
-/// Receipt-local facts about discarded controls. They are not visible call
-/// state because different carriers may observe different duplicates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CallFoldDiagnostics {
     pub duplicate_frames: usize,
@@ -334,11 +304,6 @@ fn replace_latest<T>(slot: &mut Option<(u64, T)>, sequence: u64, value: T) {
     }
 }
 
-/// Fold one call from retained facts and unordered live controls.
-///
-/// Exact duplicates are harmless. Two different frames with one sender and
-/// sequence are equivocation and fail closed. A terminal from either
-/// participant dominates every non-terminal frame, including a later sequence.
 pub fn fold_call(
     invitation: &CallInvitation,
     retained_terminals: &[CallTerminalFact],
@@ -466,8 +431,6 @@ struct RankedTerminal {
 }
 
 impl RankedTerminal {
-    /// Semantic reason first, then participant and sender-local sequence. No
-    /// clock participates in concurrent settlement.
     fn rank(&self) -> (CallTerminalReason, ParticipantId, Option<u64>) {
         (self.reason, self.participant, self.sequence)
     }

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use crate::moot::MootRoster;
 use crate::moot::workflow::{WorkflowEvent, WorkflowFact};
@@ -26,8 +25,6 @@ impl MootRoster {
                 _ => None,
             })
             .collect();
-        // An issuer may withdraw an offer, and its named worker may decline it.
-        // These negative facts survive grant loss and also stop later replayed consent.
         let cancelled_offers: BTreeSet<_> = facts
             .values()
             .filter_map(|(f, e)| match &e.action {
@@ -216,7 +213,6 @@ fn apply(
             {
                 return false;
             }
-            // Consent may be repeated; the exact offer is the stable agreement id.
             view.agreements
                 .entry(*offer)
                 .and_modify(|a| a.accepted_at_ms = a.accepted_at_ms.min(e.at_ms))
@@ -255,7 +251,6 @@ fn apply(
             {
                 return false;
             }
-            // Withdrawal and current authority are re-evaluated on every projection.
             if outputs.iter().any(|r| !effective.contains(&r.share)) {
                 return false;
             }

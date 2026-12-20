@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl<B: Backend + Clone> ChatReplica<B> {
@@ -12,11 +6,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         self.author_onto(event, retained).await
     }
 
-    /// Author one event onto an already-loaded retained history.
-    ///
-    /// The frontier scan and the admission of the resulting operation read the
-    /// same snapshot -- nothing else can have written to this replica in between
-    /// -- so authoring costs one store load rather than one per check.
     pub(super) async fn author_onto(
         &mut self,
         event: ChatEvent,
@@ -36,11 +25,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         let body_bytes =
             encode_cbor(&envelope).map_err(|error| ChatError::Wire(error.to_string()))?;
         let body = Body::from_bytes(&body_bytes);
-        // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-        // and folded signing into the builder: `build` encodes, signs and
-        // caches the digest in one step, so the struct-literal + `sign` pair
-        // has no equivalent. The builder derives verifying_key from the
-        // signing key -- the same value `author` already held.
         let header = self.signer.header(
             Header::builder()
                 .body(&body_bytes)
@@ -62,7 +46,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         Ok(operation)
     }
 
-    /// Author an immutable edit of this member's projected message.
     pub async fn edit_message(
         &mut self,
         original: [u8; 32],
@@ -82,7 +65,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         .await
     }
 
-    /// Author an immutable deletion of this member's projected message.
     pub async fn delete_message(
         &mut self,
         original: [u8; 32],
@@ -123,8 +105,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         Ok(())
     }
 
-    /// Verify and store one record. A record sealed to an epoch the handle
-    /// lacks, or backlinking a parked one, parks and returns `false`.
     pub async fn accept(&self, operation: &Operation<ChatExt>) -> Result<bool, ChatError> {
         accept_or_park(
             &self.store,
@@ -137,8 +117,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         .await
     }
 
-    /// Re-admit parked records with the handle's current keys, in causal
-    /// order. A host calls this after it replaces the key handle.
     pub async fn readmit_parked(&self) -> Result<ReadmitReport, ChatError> {
         let keys = self.keys.current();
         let authority = self.checkpoint_authority.as_ref();
@@ -168,7 +146,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
                         Ok(true) => Ok(Readmitted::Inserted),
                         Ok(false) => Ok(Readmitted::Duplicate),
                         Err(ChatError::Process(ProcessError::Store(error))) => Err(error.into()),
-                        // The record's own refusal; other errors are this replica's.
                         Err(ChatError::Process(_)) => Ok(Readmitted::Refused),
                         Err(error) => Err(error),
                     }
@@ -181,11 +158,6 @@ impl<B: Backend + Clone> ChatReplica<B> {
         Ok(self.parking.status(self.store.backend()).await?)
     }
 
-    /// Admit one operation against an already-loaded retained history.
-    ///
-    /// Both admission inputs -- the latest checkpoint and the current projected
-    /// message authors -- come out of one load and one decode of the retained
-    /// history. They used to be two independent full replays of it.
     pub(super) async fn accept_onto(
         &self,
         operation: &Operation<ChatExt>,

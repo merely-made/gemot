@@ -1,32 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The standing operation store, over the muniment substrate.
-//!
-//! [`StandingStore`] persists a moot's standing operations through
-//! [`stickleback::MunimentStore`], the shared p2panda-store adapter murm and mesh
-//! also ride: one operation store that doubles as the `LogStore` + `TopicStore`
-//! space sync reconciles, keyed and folded the same way across all three. One store
-//! of record, one write path ([`insert`](StandingStore::insert)), serving both the
-//! projection ([`fold_moot`](StandingStore::fold_moot)) and sync.
-//!
-//! Backed by muniment: an in-memory floor for tests, redb on a device (the
-//! [`StandingFileStore`] alias). When the browser backends land (OPFS + IndexedDB),
-//! a moot's reputation log rides them with no change here.
-//!
-//! ## Projection
-//!
-//! A moot's reputation is the fold of *every* member's standing log, not one
-//! author's. [`fold_moot`](StandingStore::fold_moot) resolves the moot's
-//! `(author, log)` pairs, reads each log's operations, decodes them to
-//! [`StandingEvent`]s, orders them deterministically (by asserted time, then
-//! author, then log position — so every peer folds the same events the same way),
-//! and runs the [`Ledger`]. The clock stays the caller's: it returns a `Ledger`,
-//! and the host asks it for `scores(now_ms)`.
-
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -45,42 +16,24 @@ use crate::wire::{
     to_operation_seed, to_operation_signed,
 };
 
-/// The single per-moot standing log id: each author keeps one standing log per moot,
-/// so the log id is a constant and the moot id is the topic.
 const LOG_ID: u64 = 0;
 
-/// A standing store failure.
 #[derive(Debug, thiserror::Error)]
 pub enum StandingStoreError {
-    /// The muniment backend or the store adapter failed.
     #[error(transparent)]
     Store(#[from] StoreError),
-    /// The shared policy-before-insert processor rejected or could not store
-    /// the operation.
     #[error(transparent)]
     Process(#[from] ProcessError),
-    /// A stored operation did not decode to a valid standing event.
     #[error("malformed standing operation")]
     Malformed,
-    /// Personae could not derive or attest the Standing writer.
     #[error(transparent)]
     Identity(#[from] identity::IdentityError),
-    /// The event names a root other than its authenticated author.
     #[error("Standing event author does not match its stable Personae root")]
     AuthorMismatch,
-    /// The Standing writer's key did not sign.
     #[error(transparent)]
     Signing(#[from] SigningRefusal),
 }
 
-/// Standing's current wire-level admission policy.
-///
-/// It binds every operation to the expected Moot, requires a decodable
-/// [`StandingEvent`], and selects the one per-author Standing log. The shared
-/// processor performs signature, payload, continuity, idempotence, and atomic
-/// indexed-write checks before this policy runs. Moot membership, constitution,
-/// and moderation authorization deliberately remain a later Moot-domain policy
-/// rather than being inferred from reputation events.
 #[derive(Clone, Copy)]
 struct StandingPolicy {
     moot_id: [u8; 32],
@@ -121,20 +74,14 @@ impl OperationPolicy<StandingExt> for StandingPolicy {
     }
 }
 
-/// A standing operation store over a muniment backend `B`.
-///
-/// `Clone` shares the same backend handle, so a clone handed to `JoinedSpace::join`
-/// reads and writes the same store.
 #[derive(Clone)]
 pub struct StandingStore<B> {
     store: MunimentStore<B, StandingExt>,
 }
 
-/// The durable, redb-backed standing store — one moot's reputation log on disk.
 pub type StandingFileStore = StandingStore<RedbBackend>;
 
 impl StandingStore<MemoryBackend> {
-    /// An in-memory standing store (tests, rehearsals). Nothing persisted.
     pub fn in_memory() -> Self {
         Self {
             store: MunimentStore::new(MemoryBackend::new()),
@@ -143,7 +90,6 @@ impl StandingStore<MemoryBackend> {
 }
 
 impl StandingStore<RedbBackend> {
-    /// Open or create a redb-backed standing store at `path`.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StandingStoreError> {
         Ok(Self {
             store: MunimentStore::new(RedbBackend::open(path)?),
@@ -152,8 +98,6 @@ impl StandingStore<RedbBackend> {
 }
 
 impl<B: Backend + Clone> StandingStore<B> {
-    /// Sign and store the next event in this author's per-Moot Standing log.
-    /// The returned operation is the explicit host-publication seam.
     pub async fn author_seed(
         &self,
         signing_seed: [u8; 32],
@@ -174,8 +118,6 @@ impl<B: Backend + Clone> StandingStore<B> {
         Ok(operation)
     }
 
-    /// Sign and retain the next event under a Moot-scoped key attested by the
-    /// stable Personae root named by the event.
     pub async fn author_for_identity<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -198,7 +140,6 @@ impl<B: Backend + Clone> StandingStore<B> {
             ),
             None => (0, None),
         };
-        // Signed where `identity` keeps the key (dramatis persona document D92).
         let sign = |bytes: &[u8]| {
             identity
                 .sign_derived(&salt, bytes)
@@ -211,29 +152,16 @@ impl<B: Backend + Clone> StandingStore<B> {
         Ok(operation)
     }
 
-    /// A clone of the underlying store, for `JoinedSpace::join` (which takes the
-    /// store by value and reconciles through its trait surface).
     pub fn sync_store(&self) -> MunimentStore<B, StandingExt> {
         self.store.clone()
     }
 }
 
 impl<B: Backend + Clone> StandingStore<B> {
-    /// Validate and store a standing operation under its signed Moot address.
-    ///
-    /// Prefer [`accept`](Self::accept) at a session boundary, where an expected
-    /// Moot prevents cross-space replay before mutation. This convenience keeps
-    /// direct authoring on the same processor path by taking the Moot from the
-    /// signed extension.
     pub async fn insert(&self, op: &Operation<StandingExt>) -> Result<bool, StandingStoreError> {
         self.accept(op.header.extensions.moot_id, op).await
     }
 
-    /// Run the shared policy-before-insert path for `moot_id`.
-    ///
-    /// Returns `true` for a newly admitted operation and `false` for an accepted
-    /// duplicate. A wrong-Moot, malformed, invalid, or discontinuous operation
-    /// is rejected before the shared store changes.
     pub async fn accept(
         &self,
         moot_id: [u8; 32],
@@ -243,7 +171,6 @@ impl<B: Backend + Clone> StandingStore<B> {
         Ok(processor.process(op).await?.inserted())
     }
 
-    /// Look up an operation by hash.
     pub async fn get(
         &self,
         hash: &Hash,
@@ -251,28 +178,18 @@ impl<B: Backend + Clone> StandingStore<B> {
         Ok(self.store.get_operation(hash).await?)
     }
 
-    /// Whether the store holds an operation with this hash.
     pub async fn has(&self, hash: &Hash) -> Result<bool, StandingStoreError> {
         Ok(self.store.has_operation(hash).await?)
     }
 
-    /// Total operation count.
     pub async fn len(&self) -> Result<usize, StandingStoreError> {
         Ok(self.store.operation_count().await?)
     }
 
-    /// Whether the store holds no operations.
     pub async fn is_empty(&self) -> Result<bool, StandingStoreError> {
         Ok(self.store.is_empty().await?)
     }
 
-    /// Fold every member's standing log in `moot_id` into the moot's [`Ledger`].
-    ///
-    /// Reputation is the projection over the whole moot, not one author: this
-    /// resolves the moot's `(author, log)` pairs, reads each log, decodes the
-    /// operations to events, orders them deterministically (asserted time, then
-    /// author, then log position — so every peer folds identically), and runs the
-    /// ledger. Ask the returned ledger for `scores(now_ms)`.
     pub async fn fold_moot(
         &self,
         moot_id: [u8; 32],
@@ -281,7 +198,6 @@ impl<B: Backend + Clone> StandingStore<B> {
         let logs: BTreeMap<VerifyingKey, Vec<u64>> =
             self.store.resolve(&Topic::from(moot_id)).await?;
 
-        // Collect (asserted time, author, log position, event) across every log.
         let mut tagged: Vec<(u64, [u8; 32], u64, StandingEvent)> = Vec::new();
         for (author, log_ids) in logs {
             let author_bytes = *author.as_bytes();
@@ -299,9 +215,6 @@ impl<B: Backend + Clone> StandingStore<B> {
                         from_operation(&op).map_err(|_| StandingStoreError::Malformed)?;
                     let author = stable_author(&op).map_err(|_| StandingStoreError::Malformed)?;
                     if event.author() != author {
-                        // Legacy wire remains importable, but an unattested
-                        // derived signer cannot make standing accrue to a
-                        // different root.
                         continue;
                     }
                     tagged.push((event.at_ms(), author_bytes, u64::from(seq), event));
@@ -309,7 +222,6 @@ impl<B: Backend + Clone> StandingStore<B> {
             }
         }
 
-        // Deterministic order, then fold.
         tagged.sort_by_key(|entry| (entry.0, entry.1, entry.2));
         let mut ledger = Ledger::new(config);
         for (_, _, _, event) in &tagged {
@@ -339,8 +251,6 @@ mod tests {
         ChainRoot(kp.public_key().to_bytes())
     }
 
-    /// Author a `commit -> fulfil -> govern` log for `kp`, returning the three
-    /// signed operations (a chained per-author log).
     fn commit_fulfil_govern(kp: &Ed25519Keypair) -> [Operation<StandingExt>; 3] {
         let by = root_of(kp);
         let cid = CommitmentId([0xc1; 32]);
@@ -420,7 +330,6 @@ mod tests {
             .fold_moot(MOOT, StandingConfig::default())
             .await
             .unwrap();
-        // +10 fulfil, +1 govern = 11; the commitment is closed, so no lapse.
         assert_eq!(ledger.score(&root_of(&kp), 5_000), 11);
     }
 
@@ -429,7 +338,6 @@ mod tests {
         let store = StandingStore::in_memory();
         let alice = keypair(1);
         let bob = keypair(2);
-        // Alice: commit -> fulfil -> govern = 11. Bob: one governance = 1.
         for op in commit_fulfil_govern(&alice) {
             store.insert(&op).await.unwrap();
         }
@@ -457,7 +365,6 @@ mod tests {
         for op in commit_fulfil_govern(&kp) {
             store.insert(&op).await.unwrap();
         }
-        // A different moot id resolves to no logs, so the fold is empty.
         let ledger = store
             .fold_moot([0xee; 32], StandingConfig::default())
             .await
@@ -478,7 +385,6 @@ mod tests {
             }
             assert_eq!(store.len().await.unwrap(), 3);
         }
-        // Reopen: the log and its projection survive.
         let store = StandingStore::open(&path).unwrap();
         assert_eq!(store.len().await.unwrap(), 3);
         let ledger = store

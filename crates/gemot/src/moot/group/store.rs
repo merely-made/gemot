@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Muniment-backed signed membership operation store.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -32,33 +24,24 @@ const LOG_ID: u64 = 0;
 const MAX_DEPENDENCIES: usize = 64;
 const MAX_INITIAL_MEMBERS: usize = 4096;
 
-/// Durable membership storage or materialization failure.
 #[derive(Debug, thiserror::Error)]
 pub enum MootGroupStoreError {
-    /// Shared backend failure.
     #[error(transparent)]
     Store(#[from] StoreError),
-    /// Shared processor rejection.
     #[error(transparent)]
     Process(#[from] ProcessError),
-    /// Stable membership wire validation failed.
     #[error(transparent)]
     Wire(#[from] MootGroupWireError),
-    /// A locally authored action is invalid under the current membership fold.
     #[error(transparent)]
     Group(#[from] MootGroupError),
-    /// Personae could not derive or attest the membership writer.
     #[error(transparent)]
     Identity(#[from] IdentityError),
-    /// The membership writer's key did not sign.
     #[error(transparent)]
     Signing(#[from] SigningRefusal),
-    /// The request addresses another group, manager or membership revision.
     #[error(
         "membership evidence must be reviewed by the named manager at the exact group revision"
     )]
     InvalidRequest,
-    /// Native-drop membership evidence is malformed.
     #[error("membership drop evidence: {0}")]
     Drop(String),
 }
@@ -72,8 +55,6 @@ impl OperationPolicy<MootGroupExt> for MembershipPolicy {
     type LogId = u64;
 
     fn admit(&self, operation: &Operation<MootGroupExt>) -> Result<Admission<Self::LogId>, Reject> {
-        // Header::encode uses the original CBOR, not the caller's mutable
-        // typed fields. Never authorize evidence absent from those signed bytes.
         let signed = p2panda_core::Header::<MootGroupExt>::decode(&operation.header.encode())
             .map_err(|error| Reject::new("membership-header", error.to_string()))?;
         if signed.extensions != operation.header.extensions || signed.hash() != operation.hash {
@@ -140,18 +121,15 @@ fn validate_record(record: &MootMembershipRecord) -> Result<(), Reject> {
     Ok(())
 }
 
-/// One Moot's independent signed membership corpus.
 #[derive(Clone)]
 pub struct MootGroupStore<B> {
     moot_id: [u8; 32],
     store: MunimentStore<B, MootGroupExt>,
 }
 
-/// Durable redb membership store.
 pub type MootGroupFileStore = MootGroupStore<RedbBackend>;
 
 impl MootGroupStore<MemoryBackend> {
-    /// Create an ephemeral membership store.
     pub fn in_memory(moot_id: [u8; 32]) -> Self {
         Self {
             moot_id,
@@ -161,7 +139,6 @@ impl MootGroupStore<MemoryBackend> {
 }
 
 impl MootGroupStore<RedbBackend> {
-    /// Open durable membership state for one Moot.
     pub fn open(path: impl AsRef<Path>, moot_id: [u8; 32]) -> Result<Self, MootGroupStoreError> {
         Ok(Self {
             moot_id,
@@ -171,16 +148,10 @@ impl MootGroupStore<RedbBackend> {
 }
 
 impl<B: Backend + Clone> MootGroupStore<B> {
-    /// Shared space sync store surface.
     pub fn sync_store(&self) -> MunimentStore<B, MootGroupExt> {
         self.store.clone()
     }
 
-    /// Retain a structurally valid signed membership operation.
-    ///
-    /// Cross-author auth dependencies may still be absent. The deterministic
-    /// materializer keeps those operations pending until their dependencies
-    /// arrive and excludes actions rejected by p2panda-auth.
     pub async fn accept(
         &self,
         operation: &Operation<MootGroupExt>,
@@ -194,7 +165,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         Ok(processor.process(operation).await?.inserted())
     }
 
-    /// Look up one retained membership operation.
     pub async fn get(
         &self,
         hash: &Hash,
@@ -202,7 +172,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         Ok(self.store.get_operation(hash).await?)
     }
 
-    /// Author directly under a stable identity key.
     pub async fn author_seed(
         &self,
         signing_seed: [u8; 32],
@@ -211,12 +180,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         self.author_seed_inner(signing_seed, action, None).await
     }
 
-    /// Bind application evidence to a removal or write-losing demotion.
-    ///
-    /// # Errors
-    ///
-    /// Rejects invalid evidence, unauthorized actions, signing failures and
-    /// errors reading or persisting the membership log.
     pub async fn author_seed_with_commitment(
         &self,
         signing_seed: [u8; 32],
@@ -240,7 +203,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
             .await
     }
 
-    /// Author under a Moot-scoped key certified by the stable Personae root.
     pub async fn author_for_identity<P: IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -250,12 +212,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
             .await
     }
 
-    /// Bind application evidence to a removal or write-losing demotion.
-    ///
-    /// # Errors
-    ///
-    /// Rejects invalid evidence, unauthorized actions, signing failures and
-    /// errors reading or persisting the membership log.
     pub async fn author_for_identity_with_commitment<P: IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -266,13 +222,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
             .await
     }
 
-    /// Approve an application request after the manager has reviewed the
-    /// action, purpose and digest. Do not call merely because a file arrived.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a different manager, group, pending or stale frontier, or
-    /// invalid action. Also returns signing and storage errors.
     pub async fn approve_commitment<P: IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -311,7 +260,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         let salt = membership_identity_salt(self.moot_id);
         let attestation = identity.attest_derived_key(&salt)?;
         let writer = identity.derived_public_key(&salt)?.to_bytes();
-        // Signed where `identity` keeps the key (dramatis persona document D92).
         let sign = |bytes: &[u8]| {
             identity
                 .sign_derived(&salt, bytes)
@@ -338,7 +286,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         commitment: Option<MembershipCommitment>,
         reviewed: Option<MootGroup>,
     ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
-        // Never silently rebase a reviewed change after fetching the key.
         let group = match reviewed {
             Some(group) => group,
             None => self.group().await?,
@@ -385,12 +332,10 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         Ok(self.store.get_latest_entry(author, &LOG_ID).await?)
     }
 
-    /// Current effective p2panda-auth membership.
     pub async fn group(&self) -> Result<MootGroup, MootGroupStoreError> {
         Ok(self.materialize().await?.group)
     }
 
-    /// Plain aggregate snapshot, including honest pending/rejected counts.
     pub async fn snapshot(&self) -> Result<MootGroupSnapshot, MootGroupStoreError> {
         let materialized = self.materialize().await?;
         Ok(MootGroupSnapshot {
@@ -456,7 +401,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         })
     }
 
-    /// Retained, structurally valid operation corpus.
     pub async fn operations(&self) -> Result<Vec<Operation<MootGroupExt>>, MootGroupStoreError> {
         let logs: BTreeMap<VerifyingKey, Vec<u64>> =
             self.store.resolve(&Topic::from(self.moot_id)).await?;
@@ -475,7 +419,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         Ok(operations)
     }
 
-    /// Signed membership corpus for aggregate native-drop carriage.
     pub async fn drop_records(&self) -> Result<Vec<DropRecord>, MootGroupStoreError> {
         Ok(self
             .operations()
@@ -485,7 +428,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
             .collect())
     }
 
-    /// Admit native-drop membership records through the ordinary policy.
     pub async fn accept_drop_records(
         &self,
         records: &[DropRecord],
@@ -506,8 +448,6 @@ impl<B: Backend + Clone> MootGroupStore<B> {
     }
 }
 
-// Test the author's causal frontier, not the receive order of concurrent
-// membership operations. The wire grammar already checked the destination.
 fn eligible_at_frontier(group: &MootGroup, operation: &MootGroupOperation) -> bool {
     use p2panda_auth::group::{GroupAction, GroupMember};
     let GroupAction::Demote {

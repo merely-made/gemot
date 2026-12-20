@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Real Gemini/TLS against independent resident processes and separately held
-//! signed Moot/content stores. No renderer, peer discovery or remote network.
-
 #![cfg(feature = "runtime-acceptance")]
 use gemot::moot::constitution::{CapabilityGrant, ConstitutionRules};
 use gemot::moot::{
@@ -328,8 +319,6 @@ async fn knot_publication_reopens_in_resident_and_revalidates_live_authority() {
     std::fs::write(site.root().join("index.gmi"), first_bytes).unwrap();
     drop((author_moot, site, author, manager));
     let (first, _, records_path, snapshot_path) = publish_cli(root, None, "first");
-    // Bootstrap the independent replica from signed public authority evidence.
-    // The resident never receives the author's signing seed or editor directory.
     let host = MootFile::open(
         root.join("host-moot"),
         MootId(MOOT),

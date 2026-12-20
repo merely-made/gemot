@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Portable verification against an independently configured Gemot trust root.
-//! Evidence is a public Gemot native drop plus canonical snapshot V1 bytes.
-//! No provider identity, signing key, reader membership or network is required.
-//! Success is relative to supplied history, never a claim of global freshness.
-
 use gemot::moot::{CollectionRef, Moot, MootId, MootRetentionSettings};
 use muniment::MemoryBackend;
 use serde::{Deserialize, Serialize};
@@ -22,8 +11,6 @@ use crate::{MAX_ENCODED_SNAPSHOT_BYTES, PublishedSnapshotV1};
 
 pub mod history;
 
-/// Obtain this anchor independently of the serving provider. The founder is
-/// Gemot's constitutional root; a collection names the particular site to read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReaderTrust {
@@ -32,14 +19,6 @@ pub struct ReaderTrust {
 }
 
 impl ReaderTrust {
-    /// The trust a governed address names, with the page inside the collection.
-    ///
-    /// The address carries the Moot and collection but not the founder: the
-    /// reader supplies the founder it already trusts for that Moot, so the
-    /// provider that served the address cannot choose it.
-    ///
-    /// # Errors
-    /// Refuses an address that is not the governed `.moot` form.
     pub fn for_address(
         address: &crate::address::KnotAddress,
         founder: [u8; 32],
@@ -58,7 +37,6 @@ impl ReaderTrust {
     }
 }
 
-/// Caller-owned limits. Transports must also bound acquisition before buffering.
 #[derive(Clone, Copy, Debug)]
 pub struct ReaderLimits {
     pub max_history_bytes: usize,
@@ -88,13 +66,6 @@ pub struct VerifiedPublication {
     pub scope: EvidenceScope,
 }
 
-/// Verify evidence from an untrusted provider using Gemot admission and the
-/// existing authorized collection/contribution fold. Resolve selection locally;
-/// the provider cannot choose a different collection or bypass ambiguity.
-///
-/// Each call imports into fresh disposable stores. Failure cannot contaminate
-/// another read; success does not persist authority, grant membership, or prove
-/// durable custody. `at_ms` and retention/limits are caller policy, not evidence.
 pub async fn verify_reader_evidence(
     trust: &ReaderTrust,
     history: &[u8],
@@ -109,7 +80,6 @@ pub async fn verify_reader_evidence(
     if snapshot_bytes.len() > MAX_ENCODED_SNAPSHOT_BYTES {
         return Err(refuse("Reader snapshot exceeds the byte limit"));
     }
-    // The existing decoder validates native records and exact canonical bytes.
     let snapshot =
         PublishedSnapshotV1::decode(snapshot_bytes).map_err(PublicationError::Refused)?;
     let moot = Moot::in_memory(MootId(trust.collection.moot_id), trust.founder, retention);
@@ -120,8 +90,6 @@ pub async fn verify_reader_evidence(
         collection: trust.collection,
         revision: SiteRevisionPolicy::FollowCollection,
     };
-    // Resolve authority before retaining provider content, using the same
-    // selection helper as the normal publication adapter.
     let selection = super::binding_selection(&moot, &binding, at_ms).await?;
     let expected = selected_manifest(&moot, &selection, at_ms).await?;
     if expected != eidetic::ManifestId::of_blob(snapshot_bytes) {

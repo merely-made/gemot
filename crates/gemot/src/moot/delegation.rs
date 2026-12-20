@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Independent capability delegation beneath constitutional grant roots.
-//!
-//! Personae owns portable certificates, signing-key proofs, and attenuation.
-//! Gemot owns the meaning of a Moot root and the converged current grant set.
-//! Participant graphs may project this state for inspection, but graph
-//! statements are never accepted as authority by this fold.
-
 use identity::AttestationKeys;
 use insigne::CheckFault;
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,23 +22,15 @@ pub use wire::{
     verify,
 };
 
-/// Personae delegation domain assigned to Moot authority.
 pub const MOOT_DELEGATION_DOMAIN: &str = "moot";
-/// Current Gemot capability action. The structural request path carries the
-/// finer operation vocabulary until the gate grows a typed action field.
 pub const MOOT_ACT_ACTION: &str = "act";
 
-/// One portable statement in a Moot's independent delegation lane.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MootDelegationEvent {
-    /// Introduce a signed, independently verifiable child certificate.
     Issued(SignedDelegationCertificate),
-    /// Withdraw a certificate under its original issuer's authority.
     Revoked(SignedDelegationRevocation),
 }
 
-/// Read-only authority projection for participant graphs and inspection UIs.
-/// The signed delegation store remains the source of truth.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MootDelegationProjection {
     pub certificate: DelegationId,
@@ -63,25 +42,19 @@ pub struct MootDelegationProjection {
     pub not_before_ms: u64,
     pub expires_at_ms: Option<u64>,
     pub remaining_delegation_depth: u16,
-    /// This certificate has its own accepted revocation statement.
     pub directly_revoked: bool,
-    /// The full chain, constitutional root, and evaluation time are current.
     pub active: bool,
 }
 
-/// Deterministic scope-key epoch demanded by accepted revocations.
-/// Secret generation and distribution remain in the host encryption engine.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MootScopeKeyEpoch {
     pub resource: Vec<u8>,
     pub path_prefix: String,
-    /// Count of distinct accepted revocations for this exact scope.
     pub epoch: u64,
     pub revoked_certificates: Vec<DelegationId>,
 }
 
 impl MootDelegationEvent {
-    /// Issuer-asserted authored time committed by the inner signature.
     pub fn at_ms(&self) -> u64 {
         match self {
             Self::Issued(signed) => signed.certificate.issued_at_ms,
@@ -112,7 +85,6 @@ impl MootDelegationEvent {
     }
 }
 
-/// Current independently delegated grants for one Moot.
 #[derive(Clone, Debug, Default)]
 pub struct MootDelegations {
     certificates: BTreeMap<DelegationId, SignedDelegationCertificate>,
@@ -120,18 +92,14 @@ pub struct MootDelegations {
 }
 
 impl MootDelegations {
-    /// Start with no independently delegated authority.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Number of accepted certificate records, including currently revoked
-    /// certificates retained for audit and descendant resolution.
     pub fn certificate_count(&self) -> usize {
         self.certificates.len()
     }
 
-    /// Materialize deterministic, non-authoritative participant projections.
     pub fn projections(
         &self,
         moot_id: [u8; 32],
@@ -163,8 +131,6 @@ impl MootDelegations {
             .collect()
     }
 
-    /// Derive monotone per-scope encryption epochs from accepted revocations.
-    /// Replaying a revocation leaves the epoch unchanged.
     pub fn scope_key_epochs(&self) -> Vec<MootScopeKeyEpoch> {
         let mut by_scope: BTreeMap<(Vec<u8>, String), Vec<DelegationId>> = BTreeMap::new();
         for id in &self.revoked {
@@ -192,10 +158,6 @@ impl MootDelegations {
             .collect()
     }
 
-    /// Accept a signed certificate beneath a currently valid root or parent.
-    ///
-    /// Parents must arrive first. A durable p2panda lane expresses this as an
-    /// operation dependency and can retry a child after its parent arrives.
     pub fn accept_certificate(
         &mut self,
         moot_id: [u8; 32],
@@ -244,7 +206,6 @@ impl MootDelegations {
         }
     }
 
-    /// Accept a signed revocation by the certificate's original issuer.
     pub fn accept_revocation(
         &mut self,
         signed: SignedDelegationRevocation,
@@ -264,10 +225,6 @@ impl MootDelegations {
         Ok(self.revoked.insert(signed.revocation.certificate))
     }
 
-    /// Whether one identity currently holds a live delegated capability.
-    ///
-    /// Removing or narrowing the constitutional root immediately invalidates
-    /// its descendants. Revoking any certificate invalidates its full subtree.
     pub fn covers(
         &self,
         moot_id: [u8; 32],
@@ -312,34 +269,24 @@ impl MootDelegations {
     }
 }
 
-/// Rejection while folding independent Moot delegation state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum MootDelegationError {
-    /// Certificate or revocation did not check; the fault says which step.
     #[error("delegation signature or identity proof is invalid: {0}")]
     InvalidSignature(CheckFault),
-    /// Certificate is bound to a different Moot id.
     #[error("delegation addresses another Moot")]
     WrongMoot,
-    /// Constitutional root does not exist in the accepted rules.
     #[error("delegation names an unknown constitutional root")]
     UnknownRoot,
-    /// Parent certificate has not been accepted.
     #[error("delegation names an unknown parent certificate")]
     UnknownParent,
-    /// Parent or one ancestor is revoked or constitutionally inactive.
     #[error("delegation parent is revoked or constitutionally inactive")]
     InactiveParent,
-    /// Child path, lifetime, actions, or depth exceed its parent.
     #[error("delegation widens its parent's authority")]
     Escalation,
-    /// Content hash collision with different signed content.
     #[error("delegation id resolves to different signed content")]
     IdentifierCollision,
-    /// Revocation target has not been accepted.
     #[error("revocation names an unknown certificate")]
     UnknownCertificate,
-    /// Revocation issuer or scope differs from the target certificate.
     #[error("revocation was not signed by the certificate issuer")]
     WrongRevoker,
 }

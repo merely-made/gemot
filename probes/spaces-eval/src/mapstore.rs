@@ -1,11 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-
-//! A spaces store with no SQLite at runtime: state blobs in a map, one writer at a
-//! time. It implements the six store traits `Manager` is bounded by, which is the
-//! whole persistence surface p2panda-spaces needs. A Muniment backend would hold
-//! the same blobs in typed slots; the map stands in for it here so the probe does
-//! not pull a second storage engine into the comparison.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 

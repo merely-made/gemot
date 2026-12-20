@@ -1,38 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Public native sites selected through existing Moot collection authority.
-//!
-//! Hosts retain snapshots with Eidetic's `save_schema` and `save_typed`, then
-//! explicitly contribute and select them with Gemot. This adapter neither
-//! creates a community nor infers a latest revision. Anonymous public readers
-//! need no membership. It opens only locally retained PublicPortable bytes.
-//! An opened value is a point-in-time read, not an enduring serving grant:
-//! hosts must revalidate selection when serving policy requires current authority.
-//!
-//! Hosts can retain content using the existing Eidetic owners:
-//! ```no_run
-//! # use eidetic::{Store, ManifestId, PrivacyClass, ProvenanceRecord, Timestamp, TrustEnvelope};
-//! # use gemot_site::{PublishedSnapshotV1, publication::snapshot_schema};
-//! # async fn retain(store: &mut dyn Store, snapshot: &PublishedSnapshotV1) -> eidetic::Result<ManifestId> {
-//! eidetic::schema_def::bootstrap_meta_schema(store).await?;
-//! eidetic::schema_def::save_schema(
-//!     store, &snapshot_schema(), PrivacyClass::PublicPortable,
-//!     ProvenanceRecord::self_imported("mere-site schema"),
-//!     TrustEnvelope::self_asserted(), Timestamp(1),
-//! ).await?;
-//! let id = eidetic::typed::save_typed(
-//!     store, snapshot, vec![], PrivacyClass::PublicPortable,
-//!     ProvenanceRecord::self_imported("explicit saved-site export"),
-//!     TrustEnvelope::self_asserted(), Timestamp(2),
-//! ).await?;
-//! # Ok(id)
-//! # }
-//! ```
-
 use eidetic::manifest::{load_manifest, resolve_blob};
 use eidetic::schema_def::SchemaDefinition;
 use eidetic::typed::TypedPayload;
@@ -52,10 +17,6 @@ pub mod reader;
 pub const SNAPSHOT_SCHEMA_ID: &str = "mere.site-snapshot.v1";
 const SNAPSHOT_SCHEMA_BYTES: &[u8] = include_bytes!("snapshot-schema.json");
 
-/// Retain this schema with Eidetic's `save_schema` alongside the typed snapshot.
-/// Rust validation additionally enforces native filenames, totals and metadata.
-/// Its body keys are sorted in the bundled definition so enabling serde_json's
-/// `preserve_order` cannot change the schema's content identity.
 pub fn snapshot_schema() -> SchemaDefinition {
     serde_json::from_slice(SNAPSHOT_SCHEMA_BYTES).expect("the bundled snapshot schema is valid")
 }
@@ -74,24 +35,18 @@ impl TypedPayload for PublishedSnapshotV1 {
     }
 }
 
-/// An explicit contribution at an exact observed collection version. This is a
-/// reference to Gemot's signed history, not a new signed publication envelope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SiteSelection {
     pub collection: CollectionVersion,
     pub contribution: ContributionRef,
 }
 
-/// Explicit endpoint behavior. Following requires exactly one currently
-/// effective site contribution in the collection; ambiguity refuses.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SiteRevisionPolicy {
     Pinned { contribution: ContributionRef },
     FollowCollection,
 }
 
-/// The host persists this separately from immutable content and site files.
-/// It conveys no membership, hosting promise or authority of its own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SiteBindingV1 {
@@ -114,9 +69,6 @@ impl SiteBindingV1 {
     }
 }
 
-/// Resolve policy against current authority, then qualify the exact observed
-/// version through `open`. Pinned content still requires effective selection:
-/// pinning cannot override withdrawal, collection removal or revoked authority.
 pub async fn open_binding<B: Backend + Clone>(
     moot: &Moot<B>,
     store: &mut dyn Store,
@@ -216,8 +168,6 @@ async fn local_snapshot(
             "Expected a bounded public site snapshot V1 manifest",
         ));
     }
-    // Local sources perform neither acquisition nor cache writes. Remote sources
-    // stay in the retained manifest for another owner's explicit delivery work.
     manifest
         .sources
         .retain(|source| matches!(source, BlobSource::Local { .. }));
@@ -239,10 +189,6 @@ async fn local_snapshot(
     Ok(snapshot)
 }
 
-/// Contribute already retained, explicitly public content through the current
-/// membership/capability gate. It does not select a collection or write content.
-/// Use Gemot's collection command with observed heads to select the returned
-/// signed operation. Failed authorization leaves no new contribution.
 pub async fn contribute<B: Backend + Clone, P: IdentityProvider + ?Sized>(
     moot: &Moot<B>,
     identity: &P,
@@ -269,9 +215,6 @@ pub struct SitePublishReceipt {
     pub collection_operations: Vec<[u8; 32]>,
 }
 
-/// Publication spans retained-content and signed-log owners. A later refusal
-/// must report any already-authored contribution/operations for inspection and
-/// explicit recovery; it cannot claim those durable effects were rolled back.
 #[derive(Debug)]
 pub struct SitePublishError {
     pub reason: String,
@@ -285,10 +228,6 @@ impl std::fmt::Display for SitePublishError {
 }
 impl std::error::Error for SitePublishError {}
 
-/// Explicitly retain a saved snapshot publicly, contribute it, and select it
-/// against the caller's observed collection version. Replacing a contribution
-/// uses existing signed membership operations; concurrent or intermediate
-/// ambiguous state refuses serving instead of inventing a latest revision.
 #[allow(clippy::too_many_arguments)]
 pub async fn publish_public_snapshot<B: Backend + Clone, P: IdentityProvider + ?Sized>(
     moot: &Moot<B>,
@@ -401,9 +340,6 @@ pub async fn publish_public_snapshot<B: Backend + Clone, P: IdentityProvider + ?
     }
 }
 
-/// A native site read qualified at the returned collection version. Exact
-/// metadata remains available to Scroll/Micron adapters instead of being
-/// flattened to a Gemini body or a common MIME response.
 #[derive(Clone, Debug)]
 pub struct OpenedSite {
     pub selection: SiteSelection,
@@ -416,8 +352,6 @@ impl OpenedSite {
         &self.snapshot
     }
 
-    /// Exact native path lookup; `/` selects the native index. URL decoding,
-    /// query policy and protocol status/header construction belong to the host.
     pub fn page(&self, path: &str) -> Option<&PublishedPageV1> {
         if path == "/" {
             self.snapshot
@@ -461,10 +395,6 @@ async fn selected_manifest<B: Backend + Clone>(
     Ok(ManifestId::from_hash(hash))
 }
 
-/// Open an explicitly selected site without admitting a reader into the Moot.
-/// Selection is checked before and after local content resolution; a later
-/// authority change requires a fresh read. Transport and hosting remain owned
-/// by the caller and their respective policy/actor layers.
 pub async fn open<B: Backend + Clone>(
     moot: &Moot<B>,
     store: &mut dyn Store,

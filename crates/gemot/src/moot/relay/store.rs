@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{
     PoolError, PoolEvent, PoolKeys, PoolPolicy, PoolView, RELAY_POOL_LANE, record_salt, relay_cap,
 };
@@ -26,14 +23,10 @@ const CAUSAL: CausalLimits = CausalLimits {
     max_payload_bytes: 65_536,
 };
 
-/// Visible causal/addressing metadata; no owner/device attestations in headers.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PoolExt {
-    /// Version of this private lane grammar.
     pub version: u8,
-    /// Pool synchronization topic; disclosure remains restricted to operators.
     pub pool: [u8; 32],
-    /// Cross-author causal dependencies.
     pub parents: Vec<[u8; 32]>,
 }
 
@@ -70,8 +63,6 @@ fn decode(
         return Err(PoolError::Unauthorized);
     }
     if let PoolEvent::Contribute(c) = &record.event {
-        // Version 2 alone: the owner's signature binds the device's service
-        // carrier (dramatis persona document D108).
         if c.owner(policy.pool)? != owner
             || c.max_sessions == 0
             || c.max_sessions > 256
@@ -105,7 +96,6 @@ impl OperationPolicy<PoolExt> for Policy<'_> {
     }
 }
 
-/// A private typed lane over existing storage, crypto and live synchronization.
 pub struct PoolStore<B: Backend + Clone> {
     pub(crate) config: PoolPolicy,
     pub(crate) moot: Arc<Moot<B>>,
@@ -127,8 +117,6 @@ impl<B: Backend + Clone> Clone for PoolStore<B> {
 }
 
 impl<B: Backend + Clone> PoolStore<B> {
-    /// Hosts serialize Moot authority ingestion with this lane's commands.
-    /// Key custody and rotation remain with the existing group-session owner.
     pub fn new(
         moot: Arc<Moot<B>>,
         backend: B,
@@ -189,7 +177,6 @@ impl<B: Backend + Clone> PoolStore<B> {
         }
     }
 
-    /// Load bounded retained ciphertext operations for replay or transfer.
     pub async fn operations(&self) -> Result<Vec<Operation<PoolExt>>, PoolError> {
         let logs: BTreeMap<_, Vec<u64>> = self
             .store
@@ -247,13 +234,11 @@ impl<B: Backend + Clone> PoolStore<B> {
             .inserted())
     }
 
-    /// Verify, decrypt and authorize before inserting. Unavailable authority fails closed.
     pub async fn accept(&self, op: &Operation<PoolExt>, now_ms: u64) -> Result<bool, PoolError> {
         let _lock = self.mutation.lock().await;
         self.accept_locked(op, now_ms).await
     }
 
-    /// Author under the caller's scoped Personae writer, keeping lineage encrypted.
     pub async fn author<I: IdentityProvider + ?Sized>(
         &self,
         identity: &I,
@@ -273,7 +258,6 @@ impl<B: Backend + Clone> PoolStore<B> {
         self.author_plain(identity, &salt, &plain, now_ms).await
     }
 
-    /// Seal, sign and accept an encoded record under `salt`'s writer.
     pub(super) async fn author_plain<I: IdentityProvider + ?Sized>(
         &self,
         identity: &I,
@@ -298,7 +282,6 @@ impl<B: Backend + Clone> PoolStore<B> {
             .seal_random(plain)
             .map_err(|_| PoolError::Invalid)?;
         let body = encode_cbor(&envelope).map_err(|_| PoolError::Invalid)?;
-        // Signed where `identity` keeps the key (dramatis persona document D92).
         let sign = |bytes: &[u8]| {
             identity
                 .sign_derived(salt, bytes)
@@ -328,7 +311,6 @@ impl<B: Backend + Clone> PoolStore<B> {
         Ok(op)
     }
 
-    /// Rebuild the authorized view. Reopen intentionally restores no live offers.
     pub async fn view(&self, now_ms: u64) -> Result<PoolView, PoolError> {
         let ops = self.operations().await?;
         let keys = (self.keys)();
@@ -341,7 +323,6 @@ impl<B: Backend + Clone> PoolStore<B> {
 }
 
 impl<B: Backend + Clone + Send + Sync + 'static> PoolStore<B> {
-    /// Join through the host's existing endpoint and shared validating intake.
     pub async fn join(
         &self,
         host: &SpaceHost,
@@ -351,8 +332,6 @@ impl<B: Backend + Clone + Send + Sync + 'static> PoolStore<B> {
         self.join_inner(host, space_peers, clock, None).await
     }
 
-    /// Join with explicitly attested, operator-private control keys. This strict
-    /// profile accepts neither public worker keys nor raw root endpoints.
     pub async fn join_with_control_peers(
         &self,
         host: &SpaceHost,

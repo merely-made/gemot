@@ -1,5 +1,3 @@
-//! Reviewed effects over immutable bytes. Preparation never connects; sending
-//! consumes the review and never follows a redirect or retries an upload.
 use crate::{MAX_PAGE_BYTES, read_bounded};
 use std::{
     collections::BTreeMap,
@@ -63,8 +61,6 @@ impl gemini_protocol::TofuStore for FileTrust {
     }
 }
 
-/// Call once at host startup with its configured trust-record path. Certificates
-/// are pinned on first contact; subsequent changes refuse uploads before bytes.
 pub fn initialize_submission_trust(path: &Path) -> Result<(), String> {
     let parent = path.parent().ok_or("Trust path has no parent")?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -147,8 +143,6 @@ impl PreparedSubmission {
         &self.bytes
     }
 
-    /// One explicit send. Errors after connecting can mean an unknown remote
-    /// outcome; callers must not automatically resend.
     pub async fn send(self, token: Option<String>) -> Result<SubmissionReceipt, String> {
         let operation = async {
             if self.target.scheme() == "titan" {

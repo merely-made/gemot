@@ -1,27 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A Moot community and its bounded record lanes.
-//!
-//! [`Moot`] is the command and snapshot boundary. Its retained domains are
-//! [`constitution`], [`delegation`], [`group`], [`records`], [`tulpa`], and
-//! [`flora`]; standing lives in the [`mien`] crate.
-//! Hosts may adapt the signed wire/store types for space sync, but Gemot owns
-//! neither a network session nor a UI runtime.
-//!
-//! M1 trust is the ring rule: holding the moot id is membership
-//! eligibility (the kith ring's definition). Invitations, capability
-//! gating, and fauna blob transfer are later milestones — the plan names
-//! them rather than half-building them.
-//!
-//! External identity providers author through raw protocol-scoped Ed25519
-//! seeds. The folded roster exposes a membership revision committed only to the
-//! winning signed join operations, so unrelated fauna does not invalidate
-//! recognition contexts.
-
 pub mod artifact;
 pub mod constitution;
 pub mod delegation;
@@ -29,8 +5,6 @@ pub mod flora;
 pub mod group;
 pub mod hosting;
 mod id;
-/// Cross-lane proof: every lane shares the Moot id as its topic, so the
-/// combination needs its own receipt rather than one-lane-at-a-time ones.
 #[cfg(test)]
 mod lane_coexistence;
 mod lanes;

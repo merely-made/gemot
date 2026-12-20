@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use muniment::MemoryBackend;
 use periplus::Author;
 use servitor::{Cap, Mode, Subject};
@@ -36,7 +30,6 @@ fn node_ids(projection: &CommonsProjection) -> Vec<String> {
     nodes.into_iter().map(|(id, _, _)| id).collect()
 }
 
-/// Withdraws one writer, keeps everyone else effective.
 struct RevokeWriter([u8; 32]);
 
 impl CommonsAuthority for RevokeWriter {
@@ -49,7 +42,6 @@ impl CommonsAuthority for RevokeWriter {
     }
 }
 
-/// The same edits, in the same order, against either profile's pair.
 macro_rules! shared_script {
     ($alice:ident, $bob:ident) => {{
         let author = Author::new("ui");
@@ -67,7 +59,6 @@ macro_rules! shared_script {
             .await
             .unwrap();
         $alice.accept(&y).await.unwrap();
-        // Concurrent: neither has seen the other's next batch.
         let edge = $alice
             .edit(|g| {
                 g.connect(&author, &"x".to_string(), &"y".to_string(), cites())
@@ -122,7 +113,6 @@ async fn encrypted_members_converge_on_the_plaintext_projection() {
         assert_eq!(fingerprint(&projection.graph), expected, "{who}");
     }
 
-    // Authority classification folds the same way over decrypted records.
     let bob_subject = *SigningKey::from_bytes(&bob_seed).verifying_key().as_bytes();
     let sealed_view = alice
         .projection_with_authority(&RevokeWriter(bob_subject))
@@ -139,14 +129,11 @@ async fn encrypted_members_converge_on_the_plaintext_projection() {
     assert_eq!(sealed_view.revoked.len(), 2);
     assert_eq!(plain_view.revoked.len(), 2);
 
-    // The title rides only as ciphertext; the header still names the container.
     let body = sealed.body.as_ref().unwrap().to_bytes();
     assert!(!body.windows(12).any(|window| window == b"sealed title"));
     assert_eq!(sealed.header.extensions.container, CONTAINER);
 }
 
-/// A, B and removed C share the founding epoch. Replicas are built once,
-/// before the rotation, and only their key handles are replaced.
 #[tokio::test]
 async fn a_rotation_through_the_handle_reaches_live_members_and_not_the_removed_one() {
     let mut group = Group::found();
@@ -179,7 +166,6 @@ async fn a_rotation_through_the_handle_reaches_live_members_and_not_the_removed_
     group.remove_c_and_rotate();
     a_keys.replace(keyring(&group.a));
     b_keys.replace(keyring(&group.b));
-    // C's host drains the same frames and refreshes too; it installs nothing.
     c_keys.replace(keyring(&group.c));
     let rotated = a_keys.current().current_epoch().unwrap();
     assert_ne!(Some(rotated), founding);
@@ -210,8 +196,6 @@ async fn a_rotation_through_the_handle_reaches_live_members_and_not_the_removed_
         );
     }
 
-    // Parked records are not stored; given the epoch (a stand-in for
-    // being re-added), C re-admits it.
     c_keys.replace(keyring(&group.b));
     assert_eq!(c.readmit_parked().await.unwrap().admitted, 1);
     assert_eq!(
@@ -220,8 +204,6 @@ async fn a_rotation_through_the_handle_reaches_live_members_and_not_the_removed_
     );
 }
 
-/// A and B share the nodes in `shared`; then A removes C, rotates and
-/// authors `after`, which B's handle cannot open yet.
 async fn graph_behind_a_rotation(
     shared: &[&str],
     after: Vec<Box<dyn FnOnce(&mut GraphLog<Container, Relation>)>>,
@@ -326,8 +308,6 @@ async fn a_member_behind_a_rotation_parks_graph_records_then_readmits_in_order()
     );
 }
 
-/// The successor's edge counter continues its parked predecessor's, so
-/// without parking it would be refused before its predecessor is checked.
 #[tokio::test]
 async fn a_graph_successor_under_a_held_epoch_parks_behind_its_parked_predecessor() {
     let (group, a, b, after) = graph_behind_a_rotation(
@@ -344,7 +324,6 @@ async fn a_graph_successor_under_a_held_epoch_parks_behind_its_parked_predecesso
     );
     assert_eq!(b.parking_status().await.unwrap().parked, 2);
 
-    // Positive control: with nothing parked the same record is refused.
     let fresh = EncryptedReplica::new(
         MemoryBackend::new(),
         CONTAINER,
@@ -397,8 +376,6 @@ async fn a_tampered_graph_ciphertext_or_another_container_is_refused_not_parked(
     assert_eq!(b.parking_status().await.unwrap(), ParkingStatus::default());
     assert_eq!(b.sync_store().operation_count().await.unwrap(), 1);
 
-    // Positive controls: the same foreign ciphertext addressed here parks;
-    // the untampered record is admitted.
     assert!(
         !b.accept(&signed_graph_envelope(CONTAINER, &foreign))
             .await
@@ -433,7 +410,6 @@ async fn the_epoch_report_reads_envelopes_without_decrypting() {
         [current_need, sealed_need.clone()]
     );
 
-    // Same store, no keys: it cannot project, yet reports the same need.
     let keyless = EncryptedReplica::new(backend, CONTAINER, [0x62; 32], DataKeyring::new());
     assert!(keyless.projection().await.is_err(), "positive control");
     let report = keyless.epoch_report().await.unwrap();
@@ -472,12 +448,10 @@ async fn plaintext_and_encrypted_records_refuse_each_other() {
     let plain_receiver = Replica::new(MemoryBackend::new(), CONTAINER, [0x64; 32]);
     assert_ne!(COMMONS_ENCRYPTED_GRAPH_LANE, COMMONS_GRAPH_LANE);
 
-    // A plaintext header lacks the signed marker: it never decodes as encrypted.
     let error = decode_operation_record::<EncryptedCommonsExt>(&operation_record(&plain_op, true))
         .expect_err("a plaintext header is not an encrypted one");
     assert!(error.to_string().contains("encryption"), "{error}");
 
-    // An encrypted header carried to a plaintext replica: its body is refused.
     let crossed = decode_operation_record::<CommonsExt>(&operation_record(&sealed_op, true))
         .unwrap()
         .unwrap();
@@ -491,7 +465,6 @@ async fn plaintext_and_encrypted_records_refuse_each_other() {
         0
     );
 
-    // A plaintext record signed under the encrypted header is refused too.
     let body = encode_cbor(&CommonsRecord {
         batch: from_operation(&plain_op).unwrap().batch,
         parents: Vec::new(),
@@ -529,7 +502,6 @@ async fn plaintext_and_encrypted_records_refuse_each_other() {
         0
     );
 
-    // Positive controls: each receiver admits its own profile's record.
     assert!(encrypted_receiver.accept(&sealed_op).await.unwrap());
     assert!(plain_receiver.accept(&plain_op).await.unwrap());
 }

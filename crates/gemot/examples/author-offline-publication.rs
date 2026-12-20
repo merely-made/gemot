@@ -1,26 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Three-process proof that a moot member can retain and serve an author's
-//! exact public page after the author exits.
-//!
-//! This is deliberately a rehearsal, not the shipping publication grammar.
-//! The stable publication revision and full hosting promise are proof-local V1
-//! records because neither domain type exists yet. Existing seams do the real
-//! work around them: Personae roots and derived-key attestations, current Gemot
-//! membership and typed capability authority, signed contribution and Standing
-//! operations, Stickleback native drops, durable Muniment stores, Errand's
-//! Source adapter, and a normal Gemini TLS client.
-//!
-//! Run the complete proof with:
-//!
-//! ```text
-//! cargo run -p gemot --example author-offline-publication -- run [receipt-dir]
-//! ```
-
 use identity::AttestationKeys;
 use std::error::Error;
 use std::fs;

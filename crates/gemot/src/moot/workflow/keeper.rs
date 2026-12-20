@@ -1,6 +1,3 @@
-// SPDX-License-Identifier: MPL-2.0
-//! Host-driven bounded acquisition and restart reconciliation. No transport or timer
-//! is selected here. Jobs are claims; Eidetic's checked copy is the custody evidence.
 pub mod catalogue;
 use super::work::{Agreement, WorkKind};
 use super::{RecordId, hex};
@@ -27,7 +24,6 @@ pub enum KeeperError {
 }
 pub type Result<T> = std::result::Result<T, KeeperError>;
 pub trait WorkFetcher {
-    /// The host adapter enforces transport policy and this allocation ceiling.
     fn fetch(
         &mut self,
         manifest: RecordId,
@@ -51,7 +47,6 @@ pub struct Job {
     pub contributions: BTreeMap<ContributionRef, RecordId>,
     pub state: JobState,
 }
-// CBOR is used for durable jobs because contribution keys are structured values.
 fn encode(job: &Job) -> Result<Vec<u8>> {
     p2panda_core::cbor::encode_cbor(job).map_err(|e| KeeperError::Refused(e.to_string()))
 }
@@ -154,13 +149,10 @@ impl Keeper {
                 "wrong worker, window, kind or device ceiling".into(),
             ));
         }
-        // Current worker access is mandatory in addition to their old consent.
         moot.collection_for_reader(self.owner, &t.inputs, at_ms)
             .await?;
         Ok(agreement.clone())
     }
-    /// Discover an accepted obligation. Save intent, then acquire or repair its
-    /// exact current inputs. Retrying reads actual copies, not a remembered flag.
     pub async fn reconcile<B: Backend + Clone, F: WorkFetcher>(
         &self,
         moot: &Moot<B>,
@@ -222,7 +214,6 @@ impl Keeper {
             if !seen.insert(*manifest) {
                 continue;
             }
-            // Recheck authority before every acquisition and at completion.
             self.eligible(moot, work, at_ms).await?;
             let held = retention::read(store, self.owner, manifest_id(*manifest), sealer).await?;
             let size = if let Some((copy, _, _)) = held {
@@ -263,8 +254,6 @@ impl Keeper {
         self.save(store, &job).await?;
         Ok(job)
     }
-    /// Every read checks current worker and reader permissions, exact collection
-    /// membership, withdrawal, expiry and the integrity of actual stored bytes.
     pub async fn retrieve<B: Backend + Clone>(
         &self,
         moot: &Moot<B>,

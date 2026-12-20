@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Emit and verify the exact signed encrypted Commons-profile operation used by the
-//! direct-PHY RF receipt.
-//!
-//! `emit FIXTURE PAYLOAD` writes a local verification fixture plus the
-//! canonical operation record to carry. `verify FIXTURE RECEIVED` proves that
-//! the received bytes are identical, the p2panda signature verifies, and the
-//! encrypted Commons message still opens under the fixture keyring.
-
 use commons_spine::chat::{ChatEvent, ChatExt, ChatReplica, Message};
 use p2panda_core::cbor::{decode_cbor, encode_cbor};
 use serde::{Deserialize, Serialize};
@@ -96,9 +82,6 @@ fn verify(fixture_path: &str, received_path: &str) -> Result<(), Box<dyn std::er
     let record = decode_cbor(received.as_slice())?;
     let operation = decode_operation_record::<ChatExt>(&record)?
         .ok_or("canonical record did not contain an operation")?;
-    // The signature was already checked: `decode_operation_record` decodes the
-    // header through `Header::decode`, which verifies before returning it. The
-    // body commitment and log rules are still worth asserting here.
     if *operation.hash.as_bytes() != fixture.operation
         || p2panda_core::operation::validate_operation(&operation).is_err()
     {

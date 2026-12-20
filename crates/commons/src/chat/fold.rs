@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 pub(super) fn split_chat_records(records: Vec<StoredChatOperation>) -> RetainedChatRecords {
@@ -56,12 +50,6 @@ pub(super) async fn load_operations_from_store<B: Backend + Clone>(
     Ok(records)
 }
 
-/// Classify one decrypted record against the caller's converged authority.
-///
-/// An author's verdict is one evaluation of one stable Personae root, so a
-/// message and its own later edit or deletion always classify together. That
-/// keeps [`apply_event`]'s "mutation must reference a projected original"
-/// invariant intact when a subject's capability is withdrawn.
 pub(super) fn classify_record(
     authority: &impl CommonsAuthority,
     capability: &Cap,
@@ -78,9 +66,6 @@ pub(super) fn classify_record(
     )
 }
 
-/// Fold in causal order over every retained header, exactly as a full replay
-/// would. Records the checkpoint covers come from its author index and
-/// snapshot; only the rest are decrypted.
 pub(super) fn fold_chat<A: CommonsAuthority>(
     keys: &DataKeyring,
     space_id: [u8; 32],
@@ -113,7 +98,6 @@ pub(super) fn fold_chat<A: CommonsAuthority>(
                 channel: channel.clone(),
             }),
             Some(_) => None,
-            // Absent when the same author overwrote it before the checkpoint.
             None => covered.channels.get(&id).map(|write| (*write).clone()),
         };
         if let Some(write) = &write {
@@ -140,7 +124,6 @@ pub(super) fn fold_chat<A: CommonsAuthority>(
                 author,
                 event,
             )?,
-            // A covered message arrives with its covered edits already applied.
             None => {
                 if let Some(write) = write {
                     channels.insert(write.channel.id.clone(), write.channel);

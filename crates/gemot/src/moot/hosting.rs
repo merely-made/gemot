@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-//! Full bounded hosting promises carried by the existing signed Standing lane.
-//! Community bounds are owner-configured for a named accepted constitution;
-//! device ceilings and requests are explicit. This is neither a custody claim
-//! nor a retrieval observation. Hosts serialize commands with authority ingestion.
 use super::{Moot, MootAuthorizationRequest, MootCommandReceipt, MootError};
 use mien::{ChainRoot, CommitmentId, GateDecision, Scope, StandingEvent};
 use muniment::Backend;
@@ -163,7 +154,6 @@ impl<B: Backend + Clone> Moot<B> {
             },
         }
     }
-    /// Bound a request before the content owner retains bytes. This authors nothing.
     pub async fn prepare_hosting(
         &self,
         host: [u8; 32],
@@ -259,9 +249,6 @@ impl<B: Backend + Clone> Moot<B> {
         bytes(&promise)?;
         Ok(promise)
     }
-    /// Recheck the complete preparation at signing. The host must serialize this
-    /// with authority ingestion; Gemot's separate lane stores are not one transaction.
-    /// Verified custody is the content owner's prerequisite, not inferred here.
     pub async fn commit_hosting<P: identity::IdentityProvider + ?Sized>(
         &self,
         identity: &P,
@@ -301,7 +288,6 @@ impl<B: Backend + Clone> Moot<B> {
             )
             .await?)
     }
-    /// Read signed promise evidence. Availability and current serving are separate.
     pub async fn hosting_records(&self) -> Result<Vec<HostingRecord>, HostingError> {
         let store = self.standing_store().sync_store();
         let logs: std::collections::BTreeMap<_, Vec<u64>> = store
@@ -330,8 +316,6 @@ impl<B: Backend + Clone> Moot<B> {
                                 duration_ms,
                                 ..
                             } if by == root => {
-                                // Imported ordinary Standing remains wire-compatible.
-                                // Malformed/future typed scopes cannot hide other hosts.
                                 if let Ok(Some(promise)) = decode(&record_scope) {
                                     if promise.host != root.0
                                         || promise.moot != self.moot_id().0
@@ -368,8 +352,6 @@ impl<B: Backend + Clone> Moot<B> {
         records.sort_by_key(|r| (r.promise.at_ms, r.operation));
         Ok(records)
     }
-    /// Gate one exact serving request using the latest policy and current authority.
-    /// The content owner must also verify held bytes and its current local ceilings.
     pub async fn check_hosting(
         &self,
         record: &HostingRecord,

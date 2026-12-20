@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Shared receiving setup. This opens custody and the existing sealed group
-//! record; it creates no governed state, control endpoint or I2P session.
-//! The pool's three keys are this device's carriers under the pool's labels,
-//! and the group sealing key is a released secret (dramatis persona document
-//! D108, D93); no keypair is released.
-
 use super::config::{Config, ms, read};
 use castellan_client::custody_identity::CustodyIdentity;
 use gemot::moot::relay::PoolCarrier;
@@ -15,7 +6,6 @@ use identity::{DeviceKeypair, IdentityProvider, PersonaId};
 use std::{path::Path, sync::Arc};
 use stickleback::{DataKeyring, GroupSession, GroupSessionId};
 
-/// This device's carriers for the configured pool.
 pub struct Carriers {
     pub service: DeviceKeypair,
     pub control: DeviceKeypair,
@@ -25,15 +15,12 @@ pub struct Carriers {
 pub struct Receiving {
     pub custody: Arc<CustodyIdentity>,
     pub epoch: u64,
-    /// The open persona's root, the group session's expected operator.
     pub operator: [u8; 32],
     pub carriers: Carriers,
     pub storage: SealedRecordStorage,
     pub keys: Arc<DataKeyring>,
 }
 
-/// The same receiving path for preflight and worker startup. The final status
-/// fences lock/profile/custodian changes during the releases and group read.
 pub fn open(config: &Config) -> Result<Receiving, &'static str> {
     config.contribution_enabled()?;
     let declaration = serde_json::from_slice(&read(&config.custody_declaration)?)
@@ -94,8 +81,6 @@ pub fn open(config: &Config) -> Result<Receiving, &'static str> {
 
 pub fn check(config: &Config) -> Result<(), &'static str> {
     let receiving = open(config)?;
-    // Forget the SDK's cache and drop every carrier on return.
-    // This does not lock or switch the operator's resident.
     receiving.custody.forget();
     println!(
         "{{\"custody\":\"checked\",\"sealed_group\":\"checked\",\"qualification\":\"not-run\"}}"

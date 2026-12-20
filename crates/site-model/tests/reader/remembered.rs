@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use async_trait::async_trait;
 use gemot_site::publication::reader::history::{ReaderHistory, ReaderHistoryError};
@@ -90,7 +84,6 @@ fn replacement_and_withdrawal_survive_independent_reader_processes() {
         child(root, &new, FIXTURES[1], 21, true);
         child(root, &old, FIXTURES[0], 22, false);
         child(root, &old, FIXTURES[1], 23, true);
-        // The refused read must still commit valid withdrawal authority.
         child(root, &withdrawn, FIXTURES[1], 24, false);
         child(root, &new, FIXTURES[1], 25, false);
     });
@@ -166,7 +159,6 @@ fn invalid_evidence_and_backwards_clock_do_not_change_observations() {
             Err(ReaderHistoryError::ClockRollback)
         ));
         assert_eq!(stored(&backend).await, before);
-        // A failed content decode still preserves an otherwise valid observation.
         a.publish(FIXTURES[1], None, 11).await;
         assert!(
             r.verify(&a.export().await, b"invalid snapshot", 21)
@@ -382,7 +374,6 @@ fn competing_observers_cannot_erase_each_others_history() {
                 .count(),
             1
         );
-        // The refused observer retries against committed state and converges.
         let r = reader(backend, &a.trust);
         r.observe(&new, 21).await.unwrap();
         assert!(r.verify(&old, FIXTURES[0], 22).await.is_err());

@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
 #![cfg(feature = "history")]
 
 use gemot_site_host::{
@@ -73,7 +68,6 @@ async fn saved_files_and_hand_edits_checkpoint_without_serving_or_touching_draft
     assert_eq!(site.config.pages[0].author, "unsaved metadata draft");
     let saved = std::fs::read(root.join("index.gmi")).unwrap();
     assert_eq!(saved, edited.pages["/index.gmi"].source);
-    // Loading an old revision does not restore over working files.
     history.load(id, 0).await.unwrap();
     assert_eq!(std::fs::read(root.join("index.gmi")).unwrap(), saved);
     std::fs::remove_file(root.join("index.gmi")).unwrap();

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::moot::records::wire::to_operation;
 use identity::{Ed25519Keypair, IdentityProvider, InMemoryProvider};
@@ -88,10 +82,6 @@ fn declare_join_share_folds_into_the_roster() {
     assert_eq!(roster.fauna.len(), 1);
     assert_eq!(roster.fauna[0].schema_id, "eidetic.SearchIndexSpec/v1");
     assert_eq!(roster.fauna[0].shared_by, author(&friend));
-    // The pack hand-off (participant gate B5's curation half): a shared
-    // codicil whose schema is mere.pack/v1 lists in the fauna like any
-    // other: the Moot's fauna catalog is where a distributed pack becomes
-    // discoverable, no pack-specific wire needed.
     let pack_shared = to_operation(
         &friend,
         MOOT,
@@ -324,8 +314,6 @@ fn withdrawal_is_order_independent_and_only_hides_the_matching_share() {
     assert_eq!(visible.len(), 1);
     assert_eq!(visible[0].title, "copy");
 
-    // A withdrawal signed by another stable root is retained as a fact,
-    // but cannot hide the contribution it did not author.
     let forged = to_operation(
         &other,
         MOOT,

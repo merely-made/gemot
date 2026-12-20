@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Constitution-fed retention checkpoints for a Moot.
-//!
-//! The constitution decides who may checkpoint. A separately governed
-//! retention policy decides what the checkpoint may retire. The checkpoint
-//! binds a compact roster snapshot and monotone event-log frontiers, so a late
-//! peer can rebuild current state without retaining the discarded prefix.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use p2panda_core::cbor::encode_cbor;
@@ -40,7 +27,6 @@ impl GovernedCheckpointAuthority {
         }
     }
 
-    /// Resolve checkpoint authority from one accepted constitution fold.
     pub fn from_state(constitution: &Constitution) -> Self {
         Self::from_constitution(
             constitution.revision.clone(),
@@ -63,7 +49,6 @@ impl CheckpointAuthority for GovernedCheckpointAuthority {
     }
 }
 
-/// A configured duration or logical retention boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum KeepBound {
     Forever,
@@ -71,23 +56,19 @@ pub enum KeepBound {
     UntilCheckpoint,
 }
 
-/// Hosting promise, kept distinct from permission to erase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AvailabilityPolicy {
     pub promised_floor: KeepBound,
 }
 
-/// Privacy-driven permission to retire replicated history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErasurePolicy {
     pub history_ceiling: KeepBound,
 }
 
-/// Identity of the governed retention settings used for a checkpoint.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PolicyRevision(pub Digest);
 
-/// Highest operation represented for one author/log pair.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogFrontier {
     pub author: [u8; 32],
@@ -96,7 +77,6 @@ pub struct LogFrontier {
     pub operation: [u8; 32],
 }
 
-/// Compact roster state retained when the event prefix is removed.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MootRosterSnapshot {
     pub roster: MootRoster,
@@ -114,15 +94,12 @@ impl MootRosterSnapshot {
     }
 }
 
-/// Moot-specific retention checkpoint carried in a signed event body.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetentionCheckpoint {
     pub version: u16,
     pub moot_id: [u8; 32],
     pub policy_revision: PolicyRevision,
     pub authority_revision: Digest,
-    /// Previously accepted checkpoint operation. This gives authority
-    /// rotation one causal chain across different signers' checkpoint logs.
     #[serde(default)]
     pub previous_checkpoint: Option<[u8; 32]>,
     pub frontier: Vec<LogFrontier>,
@@ -160,9 +137,6 @@ impl RetentionCheckpoint {
         }
     }
 
-    /// Recheck an already-admitted checkpoint without applying today's
-    /// authority to historical state. A constitution rotation must not
-    /// invalidate a checkpoint accepted under its named revision.
     pub fn validate_retained(
         &self,
         expected_moot: [u8; 32],
@@ -191,15 +165,10 @@ impl RetentionCheckpoint {
     }
 }
 
-/// Retention settings plus authority resolved from the accepted constitution.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MootRetentionPolicy {
     pub revision: PolicyRevision,
-    /// The authority used for fresh local checkpoints.
     pub checkpoint_authority: GovernedCheckpointAuthority,
-    /// Earlier accepted constitutional authorities. These are retained for
-    /// self-contained drop verification only; fresh checkpoints still name the
-    /// current authority above.
     pub checkpoint_authority_history: Vec<GovernedCheckpointAuthority>,
     pub availability: AvailabilityPolicy,
     pub erasure: ErasurePolicy,
@@ -238,10 +207,6 @@ impl MootRetentionPolicy {
         )
     }
 
-    /// Validate a retained checkpoint while importing a carrier that supplied
-    /// the complete constitution history. This is deliberately crate-private:
-    /// historical authority proves past checkpoints, never authorizes a fresh
-    /// local checkpoint after a rotation.
     pub(crate) fn validate_checkpoint_from_history(
         &self,
         expected_moot: [u8; 32],
@@ -311,7 +276,6 @@ fn validate_frontier(
     Ok(())
 }
 
-/// Why a checkpoint was refused before store mutation.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CheckpointError {
     #[error("checkpoint v1 requires exactly one active signer, found {0}")]

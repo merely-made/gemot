@@ -1,7 +1,3 @@
-# Copyright 2026 Mark Alan Boykin
-# SPDX-License-Identifier: MPL-2.0
-"""Privacy and ownership controls for the fleet preparation tool."""
-
 import copy
 from pathlib import Path
 import subprocess

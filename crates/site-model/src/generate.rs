@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Explicit format writers. V2 artifacts do not change native V1 snapshots.
-
 mod parse;
 mod render;
 mod validate;
@@ -67,11 +62,8 @@ pub struct Asset {
 #[serde(deny_unknown_fields)]
 pub struct BuildOptions {
     pub target: OutputFormat,
-    /// Fail rather than flatten constructs the target cannot express.
     pub reject_loss: bool,
-    /// Copy an all-Gemtext or all-Scroll source profile literally, without parsing.
     pub preserve_native_bytes: bool,
-    /// HTML template settings are data, never executable source.
     pub title_suffix: String,
     pub stylesheet: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -121,7 +113,6 @@ impl HtmlContainer {
     }
 }
 
-/// Declarative template data. Text is escaped; selecting a template runs no code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HtmlTemplate {
@@ -135,9 +126,7 @@ pub struct HtmlTemplate {
 pub struct BuildRequest {
     pub version: u8,
     pub options: BuildOptions,
-    /// Flat, relative source filenames; output names are derived and collision checked.
     pub pages: BTreeMap<String, SourcePage>,
-    /// Assets live under `assets/`, separate from page names and the artifact envelope.
     pub assets: BTreeMap<String, Asset>,
 }
 
@@ -155,7 +144,6 @@ pub struct GeneratedPage {
     pub source_format: SourceFormat,
     pub source_digest: [u8; 32],
     pub title: String,
-    /// Original author metadata, including the original source filename.
     pub metadata: Page,
     pub bytes: Vec<u8>,
 }
@@ -171,7 +159,6 @@ pub struct GeneratedSiteV2 {
 }
 
 impl BuildRequest {
-    /// Supply an existing immutable native snapshot without editing its envelope.
     pub fn from_native(
         snapshot: &PublishedSnapshotV1,
         options: BuildOptions,

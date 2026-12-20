@@ -1,15 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl<B: Backend + Clone> Moot<B> {
-    /// Recover an authored operation for host-side publication. This is the
-    /// only operation-typed aggregate API: transport ownership stays outside
-    /// Gemot while commands and receipts stay plain.
     pub async fn outbound(
         &self,
         receipt: &MootCommandReceipt,
@@ -49,7 +40,6 @@ impl<B: Backend + Clone> Moot<B> {
         }
     }
 
-    /// Author the next checkpoint under the currently accepted constitution.
     pub async fn checkpoint(
         &self,
         actor_seed: [u8; 32],
@@ -66,7 +56,6 @@ impl<B: Backend + Clone> Moot<B> {
         .await
     }
 
-    /// Retire this actor's event prefix at the latest accepted checkpoint.
     pub async fn prune_current(
         &self,
         actor_seed: [u8; 32],
@@ -162,15 +151,6 @@ impl<B: Backend + Clone> Moot<B> {
         Ok(records)
     }
 
-    /// Extract at most one critical evidence section of `kind` addressed to
-    /// this Moot.
-    ///
-    /// Every section obeys the same three rules -- one occurrence, our subject,
-    /// and a body that round-trips to exactly the bytes it arrived as, so an
-    /// importer cannot be handed a re-encoding that means something else. The
-    /// three callers differ only in the wire type, its version and the error
-    /// they report, so the rules live here once rather than in three copies
-    /// that could drift apart.
     pub(super) fn evidence_section<T: Serialize + for<'a> Deserialize<'a>>(
         &self,
         records: &[DropRecord],
@@ -342,9 +322,6 @@ impl<B: Backend + Clone> Moot<B> {
         let flora_operations = self
             .accept_flora_drop_records(&domains.flora_operations)
             .await?;
-        // The evidence becomes active before the object lane examines its
-        // checkpoint chain. This is the dependency order a fresh device needs
-        // after a signer rotation.
         self.refresh_retention_authority().await?;
         let import = self
             .objects
@@ -362,8 +339,6 @@ impl<B: Backend + Clone> Moot<B> {
         })
     }
 
-    /// Export public or explicitly local Moot state as a self-contained native
-    /// drop. The carrier includes critical constitution authority evidence.
     pub async fn export_plain_drop<W: Write>(
         &self,
         writer: &mut W,
@@ -379,9 +354,6 @@ impl<B: Backend + Clone> Moot<B> {
         Ok(write_plain_drop(writer, &records, limits)?)
     }
 
-    /// Export a protected, importable Moot drop. A caller supplies its group
-    /// protection suite; Gemot never picks keys or silently falls back to
-    /// plaintext.
     pub async fn export_protected_drop<W: Write, D: DropProtector>(
         &self,
         writer: &mut W,
@@ -394,8 +366,6 @@ impl<B: Backend + Clone> Moot<B> {
         Ok(write_protected_drop(writer, &records, limits, protector)?)
     }
 
-    /// Import a self-contained plaintext/public Moot drop. Critical
-    /// constitution evidence is admitted before the checkpoint chain.
     pub async fn import_plain_drop<R: Read>(
         &self,
         reader: R,
@@ -405,7 +375,6 @@ impl<B: Backend + Clone> Moot<B> {
         self.import_aggregate_records(read.id, records).await
     }
 
-    /// Import a protected Moot drop through the caller's group-key suite.
     pub async fn import_protected_drop<R: Read, D: DropProtector>(
         &self,
         reader: R,

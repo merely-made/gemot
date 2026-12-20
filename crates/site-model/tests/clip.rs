@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-//! A clip becomes an edition, opens by address, and republishes as a fork.
-
 use gemot_site::address::KnotAddress;
 use gemot_site::clip::{
     ClipError, ClipPayloadV1, clip_address, clip_body, fork_body, open_clip, republish,
@@ -57,7 +50,6 @@ fn clip_becomes_an_edition_with_provenance() {
     let frame = open_clip(&address, &ops, &bytes).unwrap();
     assert_eq!(frame.payload.source_url, "https://example.test/essay");
     assert_eq!(frame.edition.id, edition.id);
-    // Copy link output re-parses to the same address.
     assert_eq!(address.to_string().parse::<KnotAddress>().unwrap(), address);
 }
 
@@ -143,7 +135,6 @@ fn republished_edition_verifies_with_fork_of_pointing_at_the_source() {
             source_id.to_hex()
         )]
     );
-    // The fork's payload keeps the original source and carries the edit.
     let reopened = open_clip(
         &clip_address(public(&reader), fork.id),
         &[fork_op],
@@ -166,10 +157,8 @@ fn unedited_republish_keeps_the_content_digest_and_a_fork_is_only_a_first_editio
     let mut writer = EditionWriter::new(key(3));
     let (_, same) = republish(&frame, &mut writer, None, "knot", 1).unwrap();
     assert_eq!(same, bytes);
-    // A second fork edition in the same log is refused by the record rules.
     let second = fork_body(&frame, &frame.payload, "knot", 2).unwrap();
     assert!(writer.append(&second).is_err());
-    // The author cannot fork inside their own log either.
     let mut own = EditionWriter::resume(
         signing.clone(),
         &verify_edition_chain(&public(&signing), &ops, EditionLimits::default()).unwrap(),

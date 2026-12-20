@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use gemot_site_host::{CONFIG, MAX_PAGE_BYTES, Site};
 use std::fs;
 
@@ -90,7 +84,6 @@ fn rejects_escape_metadata_injection_and_external_config_changes() {
 fn scroll_response_preserves_the_site_metadata_byte_limit() {
     let temp = tempfile::tempdir().unwrap();
     let mut site = Site::create(&temp.path().join("site")).unwrap();
-    // The site's public limit counts UTF-8 bytes, excluding the wire CRLF.
     let author = "é".repeat(512);
     assert_eq!(author.len(), 1024);
     site.config.pages[0].author = author.clone();

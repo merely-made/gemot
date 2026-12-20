@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::BTreeMap;
 
 use p2panda_core::Operation;
@@ -13,7 +7,6 @@ use crate::{
     verify,
 };
 
-/// Accepted state of one holding of moots.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Moothold {
     pub id: MootholdId,
@@ -43,7 +36,6 @@ pub enum MootholdError {
 }
 
 impl Moothold {
-    /// Deterministically fold a retained operation corpus.
     pub fn fold<'a, I>(id: MootholdId, expected_founder: [u8; 32], operations: I) -> Option<Self>
     where
         I: IntoIterator<Item = &'a Operation<MootholdExt>>,

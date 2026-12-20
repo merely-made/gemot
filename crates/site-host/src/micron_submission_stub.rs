@@ -1,18 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Reticulum-independent Micron request preparation.
-//!
-//! Local form editing remains available, but preparing or sending a network
-//! request reports that the optional backend is unavailable.
-
 use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 
-/// Request bounds retained by backend-free builds. The optional `retinue`
-/// implementation also exposes its Reticulum-specific `map_limits` field.
 #[derive(Clone, Copy, Debug)]
 pub struct MicronSubmissionConfig {
     pub timeout: Duration,

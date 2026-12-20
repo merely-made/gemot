@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One remembered-authority store for portable readers, over any authority.
-//!
-//! A reader remembers evidence per trust anchor and merges what a provider
-//! supplies into it; old evidence never replaces remembered authority. The
-//! store owns the shared guarantees: atomic compare-and-write, a clock
-//! high-water mark, a capacity bound and refusal of corrupt state. An
-//! [`Authority`] adapter owns what evidence means and how two bodies of it
-//! merge. The host must preserve storage; deletion or whole-store rollback is
-//! outside this adapter's protection. No newest-state or availability promise
-//! is made.
-
 use std::fmt::{self, Display};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -23,38 +6,26 @@ use muniment::{Backend, StoreError, WriteOp};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-/// History considered by verification. Neither scope proves global freshness.
-/// A stateless verifier sees supplied history only; a remembered store also
-/// preserves previously observed authority across reads and restarts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvidenceScope {
     SuppliedHistoryOnly,
-    /// Valid against supplied evidence merged with durably remembered authority.
-    /// Unseen newer evidence elsewhere can still exist.
     SuppliedAndRememberedHistory,
 }
 
-/// A local observation receipt, not a publication signature or custody promise.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReaderObservation {
     pub history_digest: [u8; 32],
     pub evaluated_at_ms: u64,
 }
 
-/// What a kind of authority supplies to the store.
 pub trait Authority: Sync {
-    /// Independently obtained trust anchor; its serialization names the records.
     type Anchor: Serialize + DeserializeOwned + PartialEq + Clone + Send;
     type Error: Send;
-    /// Record-key namespace, for example `site-reader/v1`.
     const NAMESPACE: &'static str;
-    /// Record name of the evidence blob within the anchor's prefix.
     const EVIDENCE_NAME: &'static str;
 
     fn anchor(&self) -> &Self::Anchor;
     fn max_evidence_bytes(&self) -> usize;
-    /// Verify `supplied` together with `remembered` and return the merged
-    /// evidence to remember. Any refusal leaves stored state untouched.
     fn merge(
         &self,
         remembered: Option<&[u8]>,
@@ -99,17 +70,12 @@ impl<E> From<StoreError> for RememberedError<E> {
 #[serde(deny_unknown_fields)]
 struct State<T> {
     version: u8,
-    // Named `trust` in stored records written before the store was shared.
     trust: T,
     observation: ReaderObservation,
 }
 
 type StoredPair = (Option<Vec<u8>>, Option<Vec<u8>>);
 
-/// Host-owned storage plus one authority adapter. Constructing a handle does
-/// not initialize or reset any records. Each observation requires
-/// transactional backend support. Restart durability follows the supplied
-/// backend; use persistent storage for that gate.
 pub struct Remembered<B, A: Authority> {
     backend: B,
     authority: A,
@@ -119,8 +85,6 @@ pub struct Remembered<B, A: Authority> {
 
 impl<B: Backend + Sync, A: Authority> Remembered<B, A> {
     pub fn new(backend: B, authority: A) -> Self {
-        // The anchor has a fixed, derived serialization; key identity includes
-        // everything the anchor names.
         let identity =
             blake3::hash(&serde_json::to_vec(authority.anchor()).expect("anchor encoding"));
         let prefix = format!("{}/{}", A::NAMESPACE, identity.to_hex());
@@ -182,15 +146,12 @@ impl<B: Backend + Sync, A: Authority> Remembered<B, A> {
         Ok((pair, state))
     }
 
-    /// The last durable observation, if any.
     pub async fn observation(
         &self,
     ) -> Result<Option<ReaderObservation>, RememberedError<A::Error>> {
         Ok(self.load().await?.1.map(|s| s.observation))
     }
 
-    /// Admit and durably remember authority even if no content can be opened.
-    /// Returns the receipt and the merged evidence now remembered.
     pub async fn observe(
         &self,
         evidence: &[u8],

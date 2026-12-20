@@ -1,16 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Version 2 bindings (dramatis persona document D108): a device carrier is
-//! bound to its pool and enrollment by the owner's signature; version 1
-//! records, which named a derived key by attestation, are refused.
-
 use super::*;
 use insigne::DerivedKeyAttestation;
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
 use serde::Serialize;
 
-/// A contribution as version 1 wrote it.
 #[derive(Serialize)]
 struct ContributionV1 {
     device: [u8; 32],
@@ -33,7 +25,6 @@ struct RecordV1 {
     attestation: DerivedKeyAttestation,
     policy_revision: [u8; 32],
 }
-/// A control peer as version 1 wrote it.
 #[derive(Serialize)]
 struct ControlPeerV1 {
     device: [u8; 32],
@@ -97,17 +88,12 @@ async fn a_version_1_contribution_is_refused_and_a_version_2_one_verifies() {
 async fn a_binding_for_another_owner_key_pool_or_version_is_refused() {
     let (pool, _) = fixture().await;
     target(&pool).await;
-    // Signed by persona 3, carried in persona 2's record.
     let foreign = bound(3, POOL, service_key(2));
-    // Signed for one carrier, naming another.
     let mut swapped = bound(2, POOL, service_key(2));
     swapped.service_key = service_key(3);
-    // Signed for another pool.
     let elsewhere = bound(2, [99; 32], service_key(2));
-    // A valid binding claiming version 1.
     let mut downgraded = bound(2, POOL, service_key(2));
     downgraded.version = 1;
-    // A signature cut short.
     let mut short = bound(2, POOL, service_key(2));
     short.binding.signature.pop();
     for refused in [foreign, swapped, elsewhere, downgraded, short] {
@@ -167,7 +153,6 @@ fn a_pool_carriers_are_three_plain_labels_and_three_keys() {
     let keys = [PoolCarrier::Service, PoolCarrier::Control, PoolCarrier::Outbound]
         .map(|role| carrier(2, role).public_key().to_bytes());
     assert!(keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2]);
-    // Another persona on the same machine holds other carriers for the pool.
     let keys_of = identity::InMemoryDeviceKeys::from_seed([2; 32]);
     let other = PoolCarrier::Service
         .keypair(&keys_of, identity::PersonaId::for_master(&root(3)), POOL)

@@ -1,6 +1,3 @@
-//! Process ownership around the shared wire servers. Native Gemini and Spartan
-//! listeners stop admission, drain, then cancel and join through their supplier
-//! before this host joins its dedicated runtime thread.
 #[cfg(feature = "retinue")]
 use crate::nomadnet::NomadNetServer;
 use crate::{Publication, SiteFormat, server::ScrollServer};
@@ -35,19 +32,10 @@ async fn run_native_server(
     .await
 }
 
-/// Host policy for Knot's native Gemini and Spartan loopback listeners.
-/// This is runtime policy, separate from saved-site metadata and snapshot V1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalServerConfig {
-    /// Maximum admitted connection tasks. At capacity, acceptance pauses;
-    /// queued peers remain subject to the OS backlog. Default 32, nonzero.
     pub max_connections: usize,
-    /// One fixed graceful-drain allowance after shutdown is observed. Default
-    /// 5s; zero cancels immediately. Remaining tasks are then aborted and joined.
     pub shutdown_grace: Duration,
-    /// Existing Knot native I/O allowance, default 2s. Gemini applies it to
-    /// TLS and request reads; Spartan applies it to request/body reads. It is
-    /// independent of shutdown grace and is not a whole-handler deadline.
     pub timeout: Duration,
 }
 
@@ -122,9 +110,6 @@ impl LocalServer {
         Self::start_with_config(publication, port, LocalServerConfig::default())
     }
 
-    /// Start a native Gemini or Spartan listener with caller-selected policy.
-    /// Invalid policy refuses before binding or creating TLS/runtime state.
-    /// Scroll and Micron keep their existing separately owned host APIs.
     pub fn start_with_config(
         publication: Publication,
         port: u16,
@@ -220,7 +205,6 @@ impl LocalServer {
                     .await
                 }
             })
-            // The native server joins accepted tasks before this runtime drops.
         });
         match ready_rx.recv() {
             Ok(Ok(())) => {},
@@ -254,13 +238,6 @@ impl LocalServer {
         }
     }
 
-    /// Stop serving and wait for the host to release all of its accepted work.
-    /// Gemini/Spartan stop admission, drain for the configured grace, cancel
-    /// remaining connections, join them, then join the host thread. Native
-    /// serve errors and host-thread panics are reported here. `Drop` performs
-    /// the same wait but cannot report errors. This synchronous wait, including
-    /// cancellation, requires cooperative handler and transport work.
-    /// Other formats retain their existing host teardown behavior.
     pub fn stop(mut self) -> Result<(), String> {
         self.stop_native()
     }
@@ -324,7 +301,6 @@ impl LocalServer {
         }
     }
 
-    /// Start a Micron saved snapshot with caller-selected connection limits.
     #[cfg(feature = "retinue")]
     pub fn start_nomadnet(
         publication: Publication,
@@ -337,8 +313,6 @@ impl LocalServer {
         })
     }
 
-    /// The transient address for a running Micron server, when its optional
-    /// Reticulum backend is available.
     #[cfg(feature = "retinue")]
     pub fn nomadnet_destination(&self) -> Option<retinue::hash::AddressHash> {
         match &self.backend {
@@ -347,8 +321,6 @@ impl LocalServer {
         }
     }
 
-    /// The transient Micron destination as text, when its optional backend is
-    /// available. This accessor has the same signature in all feature sets.
     pub fn nomadnet_destination_string(&self) -> Option<String> {
         #[cfg(feature = "retinue")]
         {

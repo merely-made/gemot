@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Gemot adapter for remembered reader authority (the optional solo-Moot path).
-//! Persist full Gemot evidence, including changes that make a page
-//! unreadable. The shared store in [`crate::remembered`] provides atomic
-//! comparison, the clock high-water mark and the capacity bound.
-
 use gemot::moot::{Moot, MootId, MootRetentionSettings};
 use muniment::{Backend, StoreError};
 use stickleback::DropExportProfile;
@@ -107,8 +96,6 @@ impl Authority for GemotAuthority {
         if let Some(remembered) = remembered {
             moot.import_plain_drop(remembered, self.limits.drop).await?;
         }
-        // Admission can have partial effects before refusal; all effects live
-        // in this disposable Moot until the complete import/export succeeds.
         moot.import_plain_drop(supplied, self.limits.drop).await?;
         let mut merged = Vec::new();
         moot.export_plain_drop(&mut merged, DropExportProfile::default(), self.limits.drop)
@@ -117,8 +104,6 @@ impl Authority for GemotAuthority {
     }
 }
 
-/// Host-owned storage and trust. Old evidence is merged, never used to
-/// replace remembered authority.
 pub struct ReaderHistory<B> {
     store: Remembered<B, GemotAuthority>,
 }
@@ -140,8 +125,6 @@ impl<B: Backend + Sync> ReaderHistory<B> {
         }
     }
 
-    /// Admit and durably remember authority even if no page can be opened.
-    /// No requested snapshot, signing key or reader membership is involved.
     pub async fn observe(
         &self,
         history: &[u8],
@@ -150,10 +133,6 @@ impl<B: Backend + Sync> ReaderHistory<B> {
         Ok(self.store.observe(history, at_ms).await?.0)
     }
 
-    /// Remember valid authority first, then verify content against its union.
-    /// A failed page read may still commit new authority, including revocation.
-    /// Never returns a page if durable observation failed. Concurrent changes
-    /// before the final check require a retry. Success is a point-in-time read.
     pub async fn verify(
         &self,
         history: &[u8],

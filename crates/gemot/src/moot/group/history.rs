@@ -1,28 +1,12 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Historical membership reads over the materialized authorization graph.
-//!
-//! Consumers must still check later losses of authority. An old membership
-//! view alone does not let a writer backdate an operation after revocation.
-
 use super::{MootGroup, MootGroupCrdt, MootGroupOperationId, MootMember};
 use std::collections::BTreeSet;
 
 impl MootGroup {
-    /// A signed change admitted by this fold and not suppressed by a
-    /// concurrent manager removal. This includes records with no application
-    /// commitment: a plain loss of write access still ends a grant.
     pub fn accepts_change(&self, hash: &[u8; 32]) -> bool {
         let id = MootGroupOperationId(*hash);
         self.state.inner.operations.contains_key(&id) && !self.state.inner.ignore.contains(&id)
     }
 
-    /// Resolve roles at an exact, nonempty frontier of this group's accepted
-    /// history. Missing, duplicate or causally redundant heads are invalid.
     pub fn members_at_heads(&self, heads: &[[u8; 32]]) -> Option<Vec<MootMember>> {
         self.history_at(heads)?;
         let heads = heads.iter().copied().map(MootGroupOperationId).collect();
@@ -38,9 +22,6 @@ impl MootGroup {
         Some(snapshot)
     }
 
-    /// Whether the given change is a head or an ancestor of this frontier.
-    /// This tests causality, not whether the change's effects survived
-    /// concurrent changes. Check `accepts_change` separately for that.
     pub fn includes_at_heads(&self, heads: &[[u8; 32]], hash: &[u8; 32]) -> bool {
         self.history_at(heads)
             .is_some_and(|history| history.contains(&MootGroupOperationId(*hash)))

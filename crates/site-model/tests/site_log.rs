@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-//! Site-log authority in default features: no Gemot, no carrier, a log key.
-
 use gemot_site::PublishedSnapshotV1;
 use gemot_site::remembered::{EvidenceScope, RememberedError};
 use gemot_site::site_log::{
@@ -71,7 +64,6 @@ impl Site {
         }
     }
 
-    /// Evidence for editions 0..=last, published from this site's writer state.
     fn publish(&mut self, count: usize) -> Vec<stickleback::edition::EditionOperation> {
         (0..count)
             .map(|i| self.writer.append(&body(&self.snapshots[i], None)).unwrap())
@@ -109,7 +101,6 @@ fn tampered_bytes_and_forged_operations_refuse() {
     let ops = site.publish(2);
     let evidence = encode_evidence(&ops);
     let limits = SiteLogLimits::default();
-    // Wrong snapshot bytes for the named digest.
     assert_eq!(
         verify_site_log(&site.trust, &evidence, &site.snapshots[3], NOW, limits).unwrap_err(),
         SiteLogError::SnapshotMismatch
@@ -120,19 +111,16 @@ fn tampered_bytes_and_forged_operations_refuse() {
         verify_site_log(&site.trust, &evidence, &tampered, NOW, limits),
         Err(SiteLogError::Snapshot(_))
     ));
-    // A flipped evidence byte inside a body breaks the payload hash or framing.
     let mut flipped = evidence.clone();
     let last = flipped.len() - 2;
     flipped[last] ^= 1;
     assert!(verify_site_log(&site.trust, &flipped, &site.snapshots[1], NOW, limits).is_err());
-    // Another key's operations are not this log's.
     let mut other = Site::new();
     let forged = encode_evidence(&other.publish(2));
     assert_eq!(
         verify_site_log(&site.trust, &forged, &site.snapshots[1], NOW, limits).unwrap_err(),
         SiteLogError::Edition(EditionError::WrongAuthor)
     );
-    // A key that is not the log's refuses honest evidence.
     let stranger = SiteLogTrust { log_key: [3; 32] };
     assert!(verify_site_log(&stranger, &evidence, &site.snapshots[1], NOW, limits).is_err());
 }
@@ -167,7 +155,6 @@ fn remembered_head_refuses_known_rollback_but_keeps_authority() {
             .await
             .unwrap();
         assert_eq!(opened.scope, EvidenceScope::SuppliedAndRememberedHistory);
-        // A provider now offers the older chain and its older snapshot.
         assert!(matches!(
             reader.verify(&older, &site.snapshots[1], NOW + 1).await,
             Err(RememberedError::Authority(SiteLogError::Rollback {
@@ -175,7 +162,6 @@ fn remembered_head_refuses_known_rollback_but_keeps_authority() {
                 snapshot_seq: 1
             }))
         ));
-        // The remembered head survived and still opens.
         let again = reader
             .verify(&older, &site.snapshots[2], NOW + 2)
             .await
@@ -213,8 +199,6 @@ fn equivocation_refuses_even_when_each_branch_is_valid() {
                 EditionError::Equivocation { seq_num: 1 }
             )))
         ));
-        // Without memory, a single branch alone cannot be told from the truth;
-        // the remembered head is what refuses it.
         let fresh = history(site.trust);
         assert!(fresh.observe(&rival_evidence, NOW).await.is_ok());
     });
