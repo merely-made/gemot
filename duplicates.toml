@@ -61,7 +61,7 @@ holders = [
 
 [[duplicate]]
 crate = "jni"
-copies = ["0.21.1 from crates.io", "0.22.4 from crates.io"]
+copies = ["0.21.1 from crates.io", "0.22.5 from crates.io"]
 holders = [
   { holds = "0.21.1", holder = "netdev 0.48.1", class = "latest" },
 ]
@@ -98,9 +98,8 @@ holders = [
   { holds = "2.0.119", holder = "curve25519-dalek-derive 0.1.1", class = "latest" },
   { holds = "2.0.119", holder = "derive_more-impl 2.1.1", class = "latest" },
   { holds = "2.0.119", holder = "hax-lib-macros 0.3.7", class = "goes with it" },
-  { holds = "2.0.119", holder = "hax-lib-macros 0.4.2", class = "still needs it", newer = "0.5.0" },
+  { holds = "2.0.119", holder = "hax-lib-macros 0.4.2", class = "still needs it", newer = "0.5.1" },
   { holds = "2.0.119", holder = "iroh-metrics-derive 1.0.1", class = "latest" },
-  { holds = "2.0.119", holder = "jni-macros 0.22.4", class = "latest" },
   { holds = "2.0.119", holder = "jni-sys-macros 0.4.1", class = "latest" },
   { holds = "2.0.119", holder = "munge_macro 0.4.7", class = "latest" },
   { holds = "2.0.119", holder = "n0-error-macros 1.0.3", class = "latest" },
@@ -112,10 +111,8 @@ holders = [
   { holds = "2.0.119", holder = "strum_macros 0.28.0", class = "latest" },
   { holds = "2.0.119", holder = "thiserror-impl 1.0.69", class = "goes with it" },
   { holds = "2.0.119", holder = "tokio_with_wasm_proc 0.9.2", class = "latest" },
-  { holds = "2.0.119", holder = "windows-implement 0.100.0", class = "still needs it", newer = "0.101.0" },
-  { holds = "2.0.119", holder = "windows-implement 0.60.2", class = "goes with it" },
-  { holds = "2.0.119", holder = "windows-interface 0.100.0", class = "still needs it", newer = "0.101.0" },
-  { holds = "2.0.119", holder = "windows-interface 0.59.3", class = "goes with it" },
+  { holds = "2.0.119", holder = "windows-implement 0.60.2", class = "still needs it", newer = "0.101.0" },
+  { holds = "2.0.119", holder = "windows-interface 0.59.3", class = "still needs it", newer = "0.101.0" },
   { holds = "2.0.119", holder = "zerocopy-derive 0.8.66", class = "latest" },
   { holds = "2.0.119", holder = "zeroize_derive 1.5.0", class = "latest" },
 ]
@@ -135,43 +132,14 @@ holders = [
 ]
 
 [[duplicate]]
-crate = "windows-core"
-copies = ["0.100.0 from crates.io", "0.62.2 from crates.io"]
-holders = [
-  { holds = "0.62.2", holder = "iana-time-zone 0.1.65", class = "latest" },
-  { holds = "0.62.2", holder = "windows 0.62.2", class = "drops it", newer = "0.101.0" },
-  { holds = "0.62.2", holder = "windows-collections 0.3.2", class = "drops it", newer = "0.101.0" },
-  { holds = "0.62.2", holder = "windows-future 0.3.2", class = "drops it", newer = "0.101.0" },
-  { holds = "0.62.2", holder = "windows-numerics 0.3.1", class = "drops it", newer = "0.101.0" },
-  { holds = "0.62.2", holder = "wmi 0.18.4", class = "latest" },
-]
-
-[[duplicate]]
-crate = "windows-implement"
-copies = ["0.100.0 from crates.io", "0.60.2 from crates.io"]
-holders = [
-  { holds = "0.60.2", holder = "windows-core 0.62.2", class = "goes with it" },
-]
-
-[[duplicate]]
-crate = "windows-interface"
-copies = ["0.100.0 from crates.io", "0.59.3 from crates.io"]
-holders = [
-  { holds = "0.59.3", holder = "windows-core 0.62.2", class = "goes with it" },
-]
-
-[[duplicate]]
 crate = "windows-link"
 copies = ["0.100.0 from crates.io", "0.101.0 from crates.io", "0.2.1 from crates.io"]
 holders = [
-  { holds = "0.100.0", holder = "windows-core 0.100.0", class = "drops it", newer = "0.101.0" },
-  { holds = "0.100.0", holder = "windows-result 0.100.0", class = "goes with it" },
-  { holds = "0.100.0", holder = "windows-strings 0.100.0", class = "goes with it" },
+  { holds = "0.100.0", holder = "jni 0.22.5", class = "latest" },
   { holds = "0.2.1", holder = "chrono 0.4.46", class = "latest" },
-  { holds = "0.2.1", holder = "jni 0.22.4", class = "latest" },
   { holds = "0.2.1", holder = "libloading 0.8.9", class = "still needs it", newer = "0.9.1" },
   { holds = "0.2.1", holder = "parking_lot_core 0.9.12", class = "still needs it", newer = "0.10.0" },
-  { holds = "0.2.1", holder = "windows-core 0.62.2", class = "goes with it" },
+  { holds = "0.2.1", holder = "windows-core 0.62.2", class = "drops it", newer = "0.101.0" },
   { holds = "0.2.1", holder = "windows-future 0.3.2", class = "drops it", newer = "0.101.0" },
   { holds = "0.2.1", holder = "windows-numerics 0.3.1", class = "drops it", newer = "0.101.0" },
   { holds = "0.2.1", holder = "windows-result 0.4.1", class = "goes with it" },
@@ -182,19 +150,17 @@ holders = [
 
 [[duplicate]]
 crate = "windows-result"
-copies = ["0.100.0 from crates.io", "0.101.0 from crates.io", "0.4.1 from crates.io"]
+copies = ["0.101.0 from crates.io", "0.4.1 from crates.io"]
 holders = [
-  { holds = "0.100.0", holder = "windows-core 0.100.0", class = "drops it", newer = "0.101.0" },
   { holds = "0.4.1", holder = "netwatch 0.20.3", class = "latest" },
-  { holds = "0.4.1", holder = "windows-core 0.62.2", class = "goes with it" },
+  { holds = "0.4.1", holder = "windows-core 0.62.2", class = "drops it", newer = "0.101.0" },
 ]
 
 [[duplicate]]
 crate = "windows-strings"
-copies = ["0.100.0 from crates.io", "0.101.0 from crates.io", "0.5.1 from crates.io"]
+copies = ["0.101.0 from crates.io", "0.5.1 from crates.io"]
 holders = [
-  { holds = "0.100.0", holder = "windows-core 0.100.0", class = "drops it", newer = "0.101.0" },
-  { holds = "0.5.1", holder = "windows-core 0.62.2", class = "goes with it" },
+  { holds = "0.5.1", holder = "windows-core 0.62.2", class = "drops it", newer = "0.101.0" },
 ]
 
 [[duplicate]]
@@ -204,7 +170,6 @@ holders = [
   { holds = "0.45.0", holder = "jni 0.21.1", class = "goes with it" },
   { holds = "0.52.0", holder = "ring 0.17.14", class = "latest" },
   { holds = "0.61.2", holder = "errno 0.3.15", class = "latest" },
-  { holds = "0.61.2", holder = "generator 0.8.13", class = "latest" },
   { holds = "0.61.2", holder = "iroh-blobs 0.105.0", class = "latest" },
   { holds = "0.61.2", holder = "mio 1.2.6", class = "latest" },
   { holds = "0.61.2", holder = "netdev 0.48.1", class = "latest" },
