@@ -110,7 +110,7 @@ async fn binding_selection<B: Backend + Clone>(
                 ));
             }
             site
-        },
+        }
     };
     Ok(SiteSelection {
         collection: view.version,

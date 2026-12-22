@@ -52,7 +52,7 @@ impl std::fmt::Display for HistoryError {
             Self::Invalid(error) => write!(f, "invalid site history: {error}"),
             Self::Capacity => {
                 f.write_str("site history capacity reached; existing revisions retained")
-            },
+            }
             Self::ConcurrentChange => f.write_str("site history changed; retry the checkpoint"),
             Self::MissingSnapshot => f.write_str("site history snapshot is missing"),
         }
@@ -105,7 +105,7 @@ impl<B: Backend + Sync> SiteHistory<B> {
                 }
                 serde_json::from_slice::<HistoryJournal>(bytes)
                     .map_err(|error| HistoryError::Invalid(error.to_string()))?
-            },
+            }
             None => HistoryJournal {
                 version: 1,
                 site,
@@ -177,7 +177,7 @@ impl<B: Backend + Sync> SiteHistory<B> {
                     Err(error) => {
                         *checked.lock().expect("history outcome lock") = Some(error);
                         vec![]
-                    },
+                    }
                 }
             }))
             .await?;

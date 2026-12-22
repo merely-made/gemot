@@ -350,14 +350,14 @@ impl Fixture {
                     .accept(&operation)
                     .await
                     .unwrap();
-            },
+            }
             MootOutboundOperation::Object(operation) => {
                 self.peer
                     .object_store()
                     .accept(MOOT, &operation)
                     .await
                     .unwrap();
-            },
+            }
             _ => panic!("unexpected publication fixture lane"),
         }
     }

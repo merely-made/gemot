@@ -23,13 +23,43 @@ pulldown-cmark = { version = "=0.13.4", default-features = false, features = ["h
 "personae" = { "version" = ">=0.3.1", "git" = "https://github.com/merely-made/dramatis.git", "branch" = "main", "optional" = true }
 "stickleback" = { "version" = "0.4", "git" = "https://github.com/merely-made/eidetic.git", "branch" = "main" }
 
+[dependencies.p2panda-encryption]
+package = "p2mere-encryption"
+version = ">=0.13.0"
+default-features = false
+optional = true
+
+[dependencies.insigne]
+version = ">=0.0.1"
+git = "https://github.com/merely-made/dramatis.git"
+branch = "main"
+features = ["document"]
+optional = true
+
+[dependencies.uuid]
+version = "1"
+default-features = false
+optional = true
+
+[dependencies.hpke-rs]
+version = "0.8.1"
+optional = true
+
+[dependencies.hpke-rs-rust-crypto]
+version = "0.8.0"
+optional = true
+
 [features]
+named = ["dep:hpke-rs", "dep:hpke-rs-rust-crypto", "dep:insigne", "dep:uuid", "dep:p2panda-encryption"]
 generate = ["dep:pulldown-cmark", "dep:scroll-protocol", "dep:gemini-protocol"]
 "default" = []
 "history" = []
 "publication" = ["dep:eidetic", "dep:gemot", "dep:personae"]
 
 [dev-dependencies]
+"ed25519-dalek" = "3"
+"serde_json" = "1"
+"personae" = { "version" = ">=0.3.1", "git" = "https://github.com/merely-made/dramatis.git", "branch" = "main" }
 "async-trait" = "0.1"
 "pollster" = "0.4"
 "tempfile" = "3"

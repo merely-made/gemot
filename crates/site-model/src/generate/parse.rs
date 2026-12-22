@@ -66,8 +66,11 @@ pub(super) fn markdown(page: &SourcePage) -> Result<String, String> {
     if page.format == SourceFormat::Gemtext {
         let mut pre = false;
         for line in page.source.lines() {
-            if line.starts_with("```") { pre = !pre; }
-            else if !pre && line.strip_prefix("=>").is_some_and(|s| s.trim().is_empty()) { return Err("Gemtext link has no target".into()); }
+            if line.starts_with("```") {
+                pre = !pre;
+            } else if !pre && line.strip_prefix("=>").is_some_and(|s| s.trim().is_empty()) {
+                return Err("Gemtext link has no target".into());
+            }
         }
         for line in gemtext::parse(&page.source) {
             match line {

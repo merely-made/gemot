@@ -143,3 +143,12 @@ fn a_web_link_and_a_bare_address_name_the_same_edition() {
     assert!(ClipLink::parse("https://host.example/clips/open.html").is_none());
     assert!(ClipLink::parse(&one.open_address().to_string()).is_none());
 }
+
+#[test]
+fn the_largest_clip_fits_its_file() {
+    let body = "ö".repeat(500_000);
+    let one = published(1, &[&body]);
+    let file = one.file(0);
+    let opened = open_clip_file(&one.address(0), &file, None).unwrap();
+    assert_eq!(opened.frame.payload.knot_body, body);
+}

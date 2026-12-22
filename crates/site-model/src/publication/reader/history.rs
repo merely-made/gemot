@@ -26,10 +26,10 @@ impl std::fmt::Display for ReaderHistoryError {
             Self::Capacity => f.write_str("Reader authority history exceeds capacity"),
             Self::ClockRollback => {
                 f.write_str("Reader evaluation time precedes remembered observation")
-            },
+            }
             Self::ConcurrentChange => {
                 f.write_str("Reader authority changed; retry with remembered state")
-            },
+            }
         }
     }
 }

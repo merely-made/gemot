@@ -1,26 +1,24 @@
 use std::fmt;
 
 use stickleback::edition::{
-    ContentRef, EditionError, EditionExt, EditionId, EditionKind, EditionLimits, EditionOperation,
+    ContentRef, Edition, EditionError, EditionId, EditionKind, EditionLimits, EditionOperation,
     encode_evidence, merge_evidence,
 };
-use stickleback::{
-    DropLimits, DropRecord, NativeDropError, decode_operation_record, operation_record,
-    read_plain_drop, write_plain_drop,
-};
+use stickleback::{DropLimits, NativeDropError};
 
 use crate::address::KnotAddress;
-use crate::clip::{ClipError, ClipFrame, MAX_CLIP_BYTES, open_clip};
+use crate::clip::{ClipError, ClipFrame, ClipPayloadV1, MAX_CLIP_BYTES, check_clip};
+use crate::share_file;
 
 pub const CLIP_FILE_EXTENSION: &str = "drop";
-pub const MAX_CLIP_FILE_BYTES: usize = 2 * MAX_CLIP_BYTES;
+pub const MAX_CLIP_FILE_BYTES: usize = 3 * MAX_CLIP_BYTES;
 const MAX_LINK_BYTES: usize = 4096;
 
 const LIMITS: DropLimits = DropLimits {
     max_protected_bytes: MAX_CLIP_FILE_BYTES as u64,
     max_manifest_bytes: 256 * 1024,
     max_records: 1025,
-    max_record_bytes: MAX_CLIP_BYTES as u64 + 1024,
+    max_record_bytes: share_file::MAX_RECORD_BYTES,
 };
 
 #[derive(Debug)]
@@ -29,6 +27,8 @@ pub enum ClipFileError {
     Shape(&'static str),
     Clip(ClipError),
     OlderThanKnown,
+    #[cfg(feature = "named")]
+    Named(crate::named::NamedError),
 }
 
 impl fmt::Display for ClipFileError {
@@ -40,6 +40,8 @@ impl fmt::Display for ClipFileError {
             Self::OlderThanKnown => {
                 f.write_str("This is an older edition than one already seen from this publisher")
             }
+            #[cfg(feature = "named")]
+            Self::Named(e) => e.fmt(f),
         }
     }
 }
@@ -68,63 +70,49 @@ pub fn pack_clip(
     operations: &[EditionOperation],
     payload: &[u8],
 ) -> Result<Vec<u8>, ClipFileError> {
-    let mut records: Vec<_> = operations
-        .iter()
-        .map(|operation| operation_record(operation, true))
-        .collect();
-    records.push(DropRecord::BlobChunk {
-        blob_hash: *blake3::hash(payload).as_bytes(),
-        offset: 0,
-        bytes: payload.to_vec(),
-    });
-    let mut file = Vec::new();
-    write_plain_drop(&mut file, &records, LIMITS)?;
-    Ok(file)
+    Ok(share_file::pack(
+        operations,
+        share_file::chunks(payload),
+        LIMITS,
+    )?)
 }
 
 fn unpack(file: &[u8]) -> Result<(Vec<EditionOperation>, Vec<u8>), ClipFileError> {
-    let (_, records) = read_plain_drop(file, LIMITS)?;
-    let (mut operations, mut payload) = (Vec::new(), None);
-    for record in &records {
-        match record {
-            DropRecord::Operation { .. } => operations.push(
-                decode_operation_record::<EditionExt>(record)
-                    .map_err(|_| ClipFileError::Shape("an edition cannot be read"))?
-                    .ok_or(ClipFileError::Shape("an edition cannot be read"))?,
-            ),
-            DropRecord::BlobChunk {
-                blob_hash,
-                offset: 0,
-                bytes,
-            } if payload.is_none() && blake3::hash(bytes).as_bytes() == blob_hash => {
-                payload = Some(bytes.clone());
-            }
-            _ => return Err(ClipFileError::Shape("it holds something besides one clip")),
-        }
+    let (operations, mut blobs) = share_file::unpack(file, LIMITS)?;
+    match (blobs.pop(), blobs.is_empty()) {
+        (Some((_, payload)), true) => Ok((operations, payload)),
+        (None, _) => Err(ClipFileError::Shape("the clip itself is missing")),
+        _ => Err(ClipFileError::Shape("it holds something besides one clip")),
     }
-    let payload = payload.ok_or(ClipFileError::Shape("the clip itself is missing"))?;
-    Ok((operations, payload))
 }
 
-pub fn open_clip_file(
+pub(crate) struct CheckedClip {
+    pub key: [u8; 32],
+    pub edition: Edition,
+    pub content: Vec<u8>,
+    pub evidence: Vec<u8>,
+    pub newer: Option<EditionId>,
+}
+
+pub(crate) fn check_clip_file(
     address: &KnotAddress,
     file: &[u8],
     remembered: Option<&[u8]>,
-) -> Result<OpenedClip, ClipFileError> {
-    let key = address
+) -> Result<CheckedClip, ClipFileError> {
+    let key = *address
         .log_key()
         .ok_or(ClipFileError::Clip(ClipError::Governed))?;
-    let (operations, payload) = unpack(file)?;
+    let (operations, content) = unpack(file)?;
     let limits = EditionLimits::default();
-    let chain = merge_evidence(key, remembered, &encode_evidence(&operations), limits)?;
-    let frame = open_clip(address, chain.operations(), &payload).map_err(|error| {
+    let chain = merge_evidence(&key, remembered, &encode_evidence(&operations), limits)?;
+    let edition = check_clip(address, &chain, &content).map_err(|error| {
         let supplied_older = error == ClipError::PayloadMismatch
             && address.pin.is_none()
             && chain.editions().iter().any(|edition| {
                 edition.id != chain.head().id
                     && edition.body.kind == EditionKind::Clip
                     && matches!(edition.body.content, ContentRef::Manifest { root }
-                        if root.0 == *blake3::hash(&payload).as_bytes())
+                        if root.0 == *blake3::hash(&content).as_bytes())
             });
         if supplied_older {
             ClipFileError::OlderThanKnown
@@ -133,10 +121,33 @@ pub fn open_clip_file(
         }
     })?;
     let head = chain.head().id;
-    Ok(OpenedClip {
-        newer: (head != frame.edition.id).then_some(head),
+    Ok(CheckedClip {
+        key,
+        newer: (head != edition.id).then_some(head),
+        edition,
+        content,
         evidence: encode_evidence(chain.operations()),
-        frame,
+    })
+}
+
+pub fn open_clip_file(
+    address: &KnotAddress,
+    file: &[u8],
+    remembered: Option<&[u8]>,
+) -> Result<OpenedClip, ClipFileError> {
+    let checked = check_clip_file(address, file, remembered)?;
+    if checked.edition.body.sealed.is_some() {
+        return Err(ClipFileError::Clip(ClipError::Sealed));
+    }
+    let payload = ClipPayloadV1::decode(&checked.content).map_err(ClipFileError::Clip)?;
+    Ok(OpenedClip {
+        frame: ClipFrame {
+            key: checked.key,
+            edition: checked.edition,
+            payload,
+        },
+        evidence: checked.evidence,
+        newer: checked.newer,
     })
 }
 

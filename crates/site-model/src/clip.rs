@@ -2,8 +2,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use stickleback::edition::{
-    ContentRef, Edition, EditionBody, EditionError, EditionId, EditionKind, EditionLimits,
-    EditionOperation, EditionWriter, Provenance, verify_edition_chain,
+    ContentRef, Edition, EditionBody, EditionChain, EditionError, EditionId, EditionKind,
+    EditionLimits, EditionOperation, EditionWriter, Provenance, verify_edition_chain,
 };
 
 use crate::address::{AddressHost, KnotAddress};
@@ -29,6 +29,7 @@ pub enum ClipError {
     Governed,
     PinNotInEvidence,
     NotAClip,
+    Sealed,
     PayloadMismatch,
     Payload(String),
 }
@@ -40,6 +41,7 @@ impl fmt::Display for ClipError {
             Self::Governed => f.write_str("A Moot-anchored address is opened through its Moot"),
             Self::PinNotInEvidence => f.write_str("The pinned edition is not in the evidence"),
             Self::NotAClip => f.write_str("The edition is not a clip"),
+            Self::Sealed => f.write_str("This clip is only for the people it names"),
             Self::PayloadMismatch => f.write_str("The clip payload does not match the edition"),
             Self::Payload(e) => write!(f, "Clip payload refused: {e}"),
         }
@@ -129,13 +131,11 @@ pub struct ClipFrame {
     pub payload: ClipPayloadV1,
 }
 
-pub fn open_clip(
+pub(crate) fn check_clip(
     address: &KnotAddress,
-    operations: &[EditionOperation],
-    payload_bytes: &[u8],
-) -> Result<ClipFrame, ClipError> {
-    let key = *address.log_key().ok_or(ClipError::Governed)?;
-    let chain = verify_edition_chain(&key, operations, EditionLimits::default())?;
+    chain: &EditionChain,
+    content: &[u8],
+) -> Result<Edition, ClipError> {
     let edition = match address.pin {
         Some(pin) => chain
             .get(&EditionId(pin))
@@ -148,14 +148,30 @@ pub fn open_clip(
     if edition.body.kind != EditionKind::Clip {
         return Err(ClipError::NotAClip);
     }
-    let payload = ClipPayloadV1::decode(payload_bytes)?;
-    if payload.digest()? != root {
+    if content.len() > MAX_CLIP_BYTES {
+        return Err(ClipError::Payload("exceeds the byte limit".into()));
+    }
+    if root.0 != *blake3::hash(content).as_bytes() {
         return Err(ClipError::PayloadMismatch);
+    }
+    Ok(edition.clone())
+}
+
+pub fn open_clip(
+    address: &KnotAddress,
+    operations: &[EditionOperation],
+    payload_bytes: &[u8],
+) -> Result<ClipFrame, ClipError> {
+    let key = *address.log_key().ok_or(ClipError::Governed)?;
+    let chain = verify_edition_chain(&key, operations, EditionLimits::default())?;
+    let edition = check_clip(address, &chain, payload_bytes)?;
+    if edition.body.sealed.is_some() {
+        return Err(ClipError::Sealed);
     }
     Ok(ClipFrame {
         key,
-        edition: edition.clone(),
-        payload,
+        edition,
+        payload: ClipPayloadV1::decode(payload_bytes)?,
     })
 }
 

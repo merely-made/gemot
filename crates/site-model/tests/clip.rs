@@ -91,8 +91,8 @@ fn open_refuses_wrong_payload_foreign_log_and_governed_addresses() {
         hex(&public(&signing)),
         hex(&[5; 32])
     )
-        .parse()
-        .unwrap();
+    .parse()
+    .unwrap();
     assert_eq!(
         open_clip(&moot, &ops, &bytes).unwrap_err(),
         ClipError::Governed
