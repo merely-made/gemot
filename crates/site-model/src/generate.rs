@@ -69,6 +69,8 @@ pub struct BuildOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html_template: Option<HtmlTemplate>,
     pub allow_remote_images: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relative_links: bool,
     pub link_schemes: Vec<String>,
     pub max_page_bytes: usize,
     pub max_site_bytes: usize,
@@ -84,6 +86,7 @@ impl BuildOptions {
             stylesheet: None,
             html_template: None,
             allow_remote_images: false,
+            relative_links: false,
             link_schemes: [
                 "https", "http", "gemini", "scroll", "spartan", "titan", "ipfs", "mailto",
             ]

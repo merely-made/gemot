@@ -268,3 +268,57 @@ fn scroll_output_preserves_supported_inline_nested_lists_and_line_escaping() {
     request.pages.get_mut("index.md").unwrap().source = "literal \\*stars\\*".into();
     assert!(request.build().is_err());
 }
+
+#[test]
+fn a_translated_site_keeps_the_text_of_links_it_cannot_follow() {
+    let page = |path: &str, source: &str| {
+        let metadata = gemot_site::Page {
+            path: path.into(),
+            author: String::new(),
+            language: String::new(),
+            classification: 0,
+            published: String::new(),
+            modified: String::new(),
+            abstract_source: "# Home\n".into(),
+        };
+        let source = source.as_bytes().to_vec();
+        (
+            format!("/{path}"),
+            gemot_site::PublishedPageV1 { metadata, source },
+        )
+    };
+    let home = "# Home\n\
+        => /notes.gmi Notes\n\
+        => / Top\n\
+        => gone.gmi An old page\n\
+        => javascript:alert(1) A trick\n\
+        => gopher://example.org/ A hole\n";
+    let snapshot = PublishedSnapshotV1 {
+        version: 1,
+        format: gemot_site::SiteFormat::Gemini,
+        pages: [page("index.gmi", home), page("notes.gmi", "# Notes\n")].into(),
+    };
+    let mut options = BuildOptions::new(OutputFormat::Html);
+    let build = |options: &BuildOptions| {
+        BuildRequest::from_native(&snapshot, options.clone())
+            .unwrap()
+            .build()
+    };
+    assert!(build(&options).is_err());
+    options.reject_loss = false;
+    let absolute = build(&options).unwrap();
+    let html =
+        |site: &GeneratedSiteV2| String::from_utf8(site.pages["index.html"].bytes.clone()).unwrap();
+    assert!(html(&absolute).contains("<a href=\"/notes.html\">Notes</a>"));
+    assert!(html(&absolute).contains("<a href=\"/index.html\">Top</a>"));
+    options.relative_links = true;
+    let relative = build(&options).unwrap();
+    let text = html(&relative);
+    assert!(text.contains("<a href=\"notes.html\">Notes</a>"), "{text}");
+    assert!(text.contains("<a href=\"index.html\">Top</a>"));
+    assert!(text.contains("An old page (gone.gmi)"));
+    assert!(text.contains("A trick (javascript:alert(1))"));
+    assert!(text.contains("A hole (gopher://example.org/)"));
+    assert!(!text.contains("href=\"javascript"));
+    assert_eq!(relative.diagnostics.len(), 3);
+}

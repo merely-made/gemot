@@ -65,14 +65,28 @@ fn link(
     let (path, suffix) = url.split_at(end);
     let path = path.strip_prefix('/').unwrap_or(path);
     let path = path.strip_prefix("./").unwrap_or(path);
+    let index = || {
+        let named = names.iter().find(|(name, _)| {
+            name.rsplit_once('.')
+                .is_some_and(|(stem, _)| stem == "index")
+        });
+        named
+            .filter(|_| path.is_empty())
+            .map(|(_, output)| output.as_str())
+    };
     let output = names
         .get(path)
         .map(String::as_str)
         .or_else(|| assets.contains_key(path).then_some(path))
+        .or_else(index)
         .ok_or_else(|| format!("Unresolved local site link '{path}'"))?;
     Ok(format!(
         "{}{output}{suffix}",
-        if url.starts_with('/') { "/" } else { "" }
+        if url.starts_with('/') && !options.relative_links {
+            "/"
+        } else {
+            ""
+        }
     ))
 }
 
@@ -87,6 +101,8 @@ pub(super) fn write(
 ) -> Result<Vec<u8>, String> {
     let mut events = Vec::new();
     let mut image_links = Vec::new();
+    let mut dead_images: Vec<Option<String>> = Vec::new();
+    let mut dead_links: Vec<Option<String>> = Vec::new();
     for event in Parser::new_ext(markdown, Options::empty()) {
         let event = match event.into_static() {
             Event::Start(Tag::Link {
@@ -94,12 +110,26 @@ pub(super) fn write(
                 dest_url,
                 title,
                 id,
-            }) => Event::Start(Tag::Link {
-                link_type,
-                dest_url: link(&dest_url, names, assets, options)?.into(),
-                title,
-                id,
-            }),
+            }) => match link(&dest_url, names, assets, options) {
+                Ok(dest_url) => {
+                    dead_links.push(None);
+                    Event::Start(Tag::Link {
+                        link_type,
+                        dest_url: dest_url.into(),
+                        title,
+                        id,
+                    })
+                }
+                Err(reason) => {
+                    loss(page_name, &reason, options, diagnostics)?;
+                    dead_links.push(Some(dest_url.to_string()));
+                    continue;
+                }
+            },
+            Event::End(TagEnd::Link) => match dead_links.pop().flatten() {
+                Some(target) => Event::Text(format!(" ({target})").into()),
+                None => Event::End(TagEnd::Link),
+            },
             Event::Start(Tag::Image {
                 link_type,
                 dest_url,
@@ -107,7 +137,15 @@ pub(super) fn write(
                 id,
             }) => {
                 let remote = dest_url.contains(':') || dest_url.starts_with("//");
-                let dest_url = link(&dest_url, names, assets, options)?.into();
+                let dest_url = match link(&dest_url, names, assets, options) {
+                    Ok(dest_url) => dest_url.into(),
+                    Err(reason) => {
+                        loss(page_name, &reason, options, diagnostics)?;
+                        dead_images.push(Some(dest_url.to_string()));
+                        continue;
+                    }
+                };
+                dead_images.push(None);
                 let substitute = remote && !options.allow_remote_images;
                 image_links.push(substitute);
                 if substitute {
@@ -132,9 +170,11 @@ pub(super) fn write(
                     })
                 }
             }
-            Event::End(TagEnd::Image) if image_links.pop().unwrap_or(false) => {
-                Event::End(TagEnd::Link)
-            }
+            Event::End(TagEnd::Image) => match dead_images.pop().flatten() {
+                Some(target) => Event::Text(format!(" ({target})").into()),
+                None if image_links.pop().unwrap_or(false) => Event::End(TagEnd::Link),
+                None => Event::End(TagEnd::Image),
+            },
             Event::Html(text) | Event::InlineHtml(text) => {
                 loss(
                     page_name,
