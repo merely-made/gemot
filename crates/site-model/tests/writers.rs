@@ -322,3 +322,25 @@ fn a_translated_site_keeps_the_text_of_links_it_cannot_follow() {
     assert!(!text.contains("href=\"javascript"));
     assert_eq!(relative.diagnostics.len(), 3);
 }
+
+#[test]
+fn a_line_after_a_native_list_is_not_part_of_the_list() {
+    for (format, name) in [
+        (SourceFormat::Gemtext, "index.gmi"),
+        (SourceFormat::Scroll, "index.scroll"),
+    ] {
+        for after in ["=> https://example.org/ After", "After"] {
+            let mut request = project(OutputFormat::Html);
+            let mut page = request.pages.remove("index.gmi").unwrap();
+            page.format = format;
+            page.metadata.path = name.into();
+            page.source = format!("# Title\n\n* one\n* two\n{after}\n");
+            request.pages = [(name.to_owned(), page)].into();
+            let site = request.build().unwrap();
+            let html = std::str::from_utf8(&site.pages["index.html"].bytes).unwrap();
+            let list = &html[html.find("<ul>").unwrap()..html.find("</ul>").unwrap()];
+            assert!(list.contains("two") && !list.contains("After"), "{html}");
+            assert!(html.contains("After"));
+        }
+    }
+}

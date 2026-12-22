@@ -72,7 +72,13 @@ pub(super) fn markdown(page: &SourcePage) -> Result<String, String> {
                 return Err("Gemtext link has no target".into());
             }
         }
+        let mut in_list = false;
         for line in gemtext::parse(&page.source) {
+            let item = matches!(line, GemLine::Item(_));
+            if in_list && !item {
+                result.push('\n');
+            }
+            in_list = item;
             match line {
                 GemLine::Heading { level, text } => result.push_str(&format!(
                     "{} {}\n\n",
@@ -93,7 +99,13 @@ pub(super) fn markdown(page: &SourcePage) -> Result<String, String> {
     }
     let mut list_widths = [0usize; 4];
     let mut ordinals = [None; 4];
+    let mut in_list = false;
     for line in scrolltext::parse(&page.source) {
+        let item = matches!(line, ScrollLine::ListItem { .. });
+        if in_list && !item {
+            result.push('\n');
+        }
+        in_list = item;
         match line {
             ScrollLine::Heading { level: 5, .. } => return Err("Scroll level-five textual titles require literal preservation; they are not outline headings".into()),
             ScrollLine::Heading { level, text } => result.push_str(&format!("{} {}\n\n", "#".repeat(level as usize), escape(&text))),
