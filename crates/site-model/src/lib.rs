@@ -4,6 +4,7 @@ pub mod history;
 
 pub use gemot_address as address;
 pub mod clip;
+pub mod clip_file;
 pub use stickleback::edition as editions;
 pub mod remembered;
 pub mod site_log;
