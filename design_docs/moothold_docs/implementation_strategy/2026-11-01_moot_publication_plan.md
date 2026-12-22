@@ -152,6 +152,10 @@ source or serialized-DOM engine seam; WARC-grade full-response custody (Genet's
 state); near-duplicate grouping; distributed indexes; the full official JSON-LD
 and Web Annotation test suites.
 
+Site-log-to-Moot lineage landed 2026-12-22: a collection's declaration can carry
+a `LogHandoff` signed by the log's own key. Moot-to-Moot lineage is the part
+still open here.
+
 Done when real selected pages survive peer transfer and reopen, a body-only query
 finds them, duplicate submissions preserve both contributors while results group
 content, a changed page cannot silently retarget an old annotation, and the

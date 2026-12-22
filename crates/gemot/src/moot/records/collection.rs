@@ -4,7 +4,7 @@ use p2panda_core::Hash;
 use serde::{Deserialize, Serialize};
 use servitor::{AuthorityProvider, Cap, Mode, Subject};
 
-use super::{FaunaEntry, MootRoster};
+use super::{FaunaEntry, LogHandoff, MootRoster};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct CollectionId(pub [u8; 32]);
@@ -84,6 +84,8 @@ pub enum CollectionEvent {
         name: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fork: Option<CollectionFork>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continues: Option<Box<LogHandoff>>,
         at_ms: u64,
     },
     Changed {
@@ -121,6 +123,7 @@ pub enum PendingCollectionReason {
     ForeignReference,
     MissingParent([u8; 32]),
     InvalidForkCommitment,
+    InvalidLogHandoff,
     IneffectiveContribution(ContributionRef),
 }
 
@@ -140,6 +143,7 @@ pub struct CollectionView {
     pub heads: Vec<[u8; 32]>,
     pub version: CollectionVersion,
     pub fork: Option<CollectionFork>,
+    pub continues: Option<LogHandoff>,
     pub pending: Vec<PendingCollectionFact>,
 }
 
@@ -206,7 +210,12 @@ impl MootRoster {
         let fact = facts
             .iter()
             .find(|fact| matches!(fact.event, CollectionEvent::Declared { .. }))?;
-        let CollectionEvent::Declared { name, fork, .. } = &fact.event else {
+        let CollectionEvent::Declared {
+            name,
+            fork,
+            continues,
+            ..
+        } = &fact.event else {
             unreachable!()
         };
         if let Some(seed) = fork {
@@ -224,6 +233,14 @@ impl MootRoster {
                     reason: PendingCollectionReason::ForeignReference,
                 });
             }
+        }
+        let handoff = continues.as_deref().cloned();
+        let continues = handoff.clone().filter(|seed| seed.verifies(collection));
+        if handoff.is_some() && continues.is_none() {
+            pending.push(PendingCollectionFact {
+                op_hash: fact.op_hash,
+                reason: PendingCollectionReason::InvalidLogHandoff,
+            });
         }
         let (declaration, name, fork) = (fact.clone(), name.clone(), fork.clone());
         type MemberState = BTreeMap<ContributionRef, (bool, [u8; 32])>;
@@ -388,6 +405,7 @@ impl MootRoster {
             heads,
             version,
             fork,
+            continues,
             pending,
         })
     }

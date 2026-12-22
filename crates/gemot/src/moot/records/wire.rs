@@ -451,6 +451,7 @@ mod tests {
                 collection_id: CollectionId([7; 32]),
                 name: "field notes".into(),
                 fork: None,
+                continues: None,
                 at_ms: 12,
             },
         };

@@ -451,6 +451,8 @@ fn replacement_resolves_from_history_and_refuses_the_previous_snapshot() {
     });
 }
 
+#[path = "reader/continues.rs"]
+mod continues;
 #[path = "reader/remembered.rs"]
 mod remembered;
 

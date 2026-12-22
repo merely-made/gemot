@@ -3,7 +3,7 @@ use gemot_site::remembered::{EvidenceScope, RememberedError};
 use gemot_site::site_log::{
     SiteLogError, SiteLogHistory, SiteLogLimits, SiteLogTrust, verify_site_log,
 };
-use muniment::MemoryBackend;
+use muniment::{Backend, MemoryBackend};
 use stickleback::edition::{
     ContentRef, EditionBody, EditionError, EditionId, EditionKind, EditionWriter, Provenance,
     SigningKey, encode_evidence,
@@ -263,4 +263,35 @@ fn a_fork_first_edition_resolves_its_source() {
     .unwrap();
     assert_eq!(fork.resolve_fork(&source).unwrap(), source.head());
     assert_eq!(verified.edition.body.fork_of, Some(source.head().id));
+}
+
+#[test]
+fn a_corrupted_or_half_written_reader_state_refuses_instead_of_resetting() {
+    pollster::block_on(async {
+        let mut site = Site::new();
+        let evidence = encode_evidence(&site.publish(2));
+        for target in ["editions.bin", "state.json"] {
+            let backend = MemoryBackend::new();
+            let reader = SiteLogHistory::new(backend.clone(), site.trust, SiteLogLimits::default());
+            reader.observe(&evidence, NOW).await.unwrap();
+            let key = backend
+                .list("site-log/")
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|key| key.ends_with(target))
+                .unwrap();
+            backend.put(&key, b"corrupt").await.unwrap();
+            assert!(matches!(
+                reader.observe(&evidence, NOW + 1).await,
+                Err(RememberedError::InvalidState(_))
+            ));
+            assert_eq!(backend.get(&key).await.unwrap().unwrap(), b"corrupt");
+            backend.delete(&key).await.unwrap();
+            assert!(matches!(
+                reader.observe(&evidence, NOW + 1).await,
+                Err(RememberedError::InvalidState(_))
+            ));
+        }
+    });
 }

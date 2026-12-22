@@ -43,7 +43,7 @@ pub use records::{
     AvailabilityPolicy, CheckpointError, CollectionChange, CollectionEvent, CollectionFact,
     CollectionFork, CollectionId, CollectionRef, CollectionVersion, CollectionView,
     ContributionRef, Declaration, ErasurePolicy, FaunaEntry, FaunaWithdrawal,
-    GovernedCheckpointAuthority, KeepBound, LogFrontier, Member, MootEvent, MootExt, MootLogId,
+    GovernedCheckpointAuthority, KeepBound, LogFrontier, LogHandoff, Member, MootEvent, MootExt, MootLogId,
     MootRetentionPolicy, MootRoster, MootRosterSnapshot, MootStore, MootStoreError, MootStoreFile,
     PendingCollectionFact, PendingCollectionReason, PolicyRevision, RetentionCheckpoint,
     SelectionCitation, StoredCheckpoint, WireError, collection_cap, from_operation,

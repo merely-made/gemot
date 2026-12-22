@@ -137,6 +137,10 @@ async fn commons_proposal_combines_profile_tail_and_offline_member_holds() {
     let ordinary = replica.epoch_pruning_proposal(&[]).await.unwrap();
     assert!(ordinary.is_executable());
     assert_eq!(ordinary.forget, epochs[..2]);
+    replica = replica.with_retention(stickleback::GroupEncryptionProfile::durable_data(4));
+    let shorter = replica.epoch_pruning_proposal(&[]).await.unwrap();
+    assert_eq!(shorter.forget, epochs[..6]);
+    replica = replica.with_retention(COMMONS_CHAT_PROFILE);
 
     let offline = replica
         .epoch_pruning_proposal(&[OfflineMemberEpochHold {

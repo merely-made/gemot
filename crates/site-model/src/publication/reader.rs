@@ -1,7 +1,8 @@
-use gemot::moot::{CollectionRef, Moot, MootId, MootRetentionSettings};
+use gemot::moot::{CollectionRef, LogHandoff, Moot, MootId, MootRetentionSettings};
 use muniment::MemoryBackend;
 use serde::{Deserialize, Serialize};
 use stickleback::DropLimits;
+use stickleback::edition::{Edition, EditionChain, EditionId};
 
 use super::{
     OpenedSite, PublicationError, SiteBindingV1, SiteRevisionPolicy, open, refuse,
@@ -64,6 +65,27 @@ pub struct VerifiedPublication {
     pub site: OpenedSite,
     pub evaluated_at_ms: u64,
     pub scope: EvidenceScope,
+    pub continues: Option<LogHandoff>,
+}
+
+impl VerifiedPublication {
+    pub fn resolve_log<'a>(&self, log: &'a EditionChain) -> Result<&'a Edition, PublicationError> {
+        let handoff = self
+            .continues
+            .as_ref()
+            .ok_or_else(|| refuse("Collection does not continue a site log"))?;
+        if *log.key() != handoff.log_key {
+            return Err(refuse("Collection continues a different site log"));
+        }
+        let last = log
+            .get(&EditionId(handoff.edition))
+            .filter(|edition| edition.seq_num == handoff.seq_num)
+            .ok_or_else(|| refuse("Site log does not hold the handed-off edition"))?;
+        if log.head().id != last.id {
+            return Err(refuse("Site log published past its hand-off"));
+        }
+        Ok(last)
+    }
 }
 
 pub async fn verify_reader_evidence(
@@ -118,9 +140,14 @@ pub async fn verify_reader_evidence(
     )
     .await?;
     let site = open(&moot, &mut content, &selection, at_ms).await?;
+    let continues = moot
+        .authorized_collection(trust.collection.collection_id, at_ms)
+        .await?
+        .and_then(|view| view.continues);
     Ok(VerifiedPublication {
         site,
         evaluated_at_ms: at_ms,
         scope: EvidenceScope::SuppliedHistoryOnly,
+        continues,
     })
 }

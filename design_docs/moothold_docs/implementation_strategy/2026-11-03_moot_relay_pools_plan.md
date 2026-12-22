@@ -92,6 +92,16 @@ API is unstable and requires signed, verified, causally ordered messages.
 This is R25's comparison, not an already-adopted dependency or a replacement
 for the Moot constitution, contribution consent or local resource limits.
 
+**Result, 2026-11-05** (`probes/spaces-eval`, 16 tests): spaces meets concurrent
+add and remove, nested devices, key rotation, offline revoked peers and cold
+reopen. Muniment storage is partial (its store traits have only a sketch
+implementation), a forward-secure profile fails (it offers the durable scheme
+only), and it has no Personae-root attestation or epoch forgetting. It could
+carry generic group transitions and key agreement; attestation, forgetting, the
+durable lane and this Moot's authority stay in Gemot and Stickleback. Adoption
+is a separate decision, and a Muniment implementation of the store traits comes
+before it.
+
 The deciding comparison must preserve concurrent add/remove, independent
 device delegation, departure rotation, offline revoked-writer catch-up,
 withheld epochs, crash/reopen, scoped writers, namespace separation and

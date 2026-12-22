@@ -209,6 +209,39 @@ impl<B: Backend + Clone> Moot<B> {
                 collection_id,
                 name,
                 fork,
+                continues: None,
+                at_ms,
+            },
+            at_ms,
+        )
+        .await
+    }
+
+    pub async fn declare_continued_collection_for_identity<
+        P: identity::IdentityProvider + ?Sized,
+    >(
+        &self,
+        identity: &P,
+        collection_id: CollectionId,
+        name: String,
+        handoff: LogHandoff,
+        at_ms: u64,
+    ) -> Result<MootCommandReceipt, MootError> {
+        let collection = CollectionRef {
+            moot_id: self.moot_id.0,
+            collection_id,
+        };
+        if !handoff.verifies(collection) {
+            return Err(MootError::InvalidLogHandoff);
+        }
+        self.author_collection_for_identity(
+            identity,
+            collection,
+            CollectionEvent::Declared {
+                collection_id,
+                name,
+                fork: None,
+                continues: Some(Box::new(handoff)),
                 at_ms,
             },
             at_ms,

@@ -17,6 +17,7 @@ impl<B: Backend + Clone> ChatReplica<B> {
             stable_author,
             author_attestation: None,
             keys: keys.into(),
+            retention: COMMONS_CHAT_PROFILE,
             checkpoint_authority: None,
             parking: Parking::new(COMMONS_CHAT_LANE, space_id),
         }
@@ -50,9 +51,16 @@ impl<B: Backend + Clone> ChatReplica<B> {
             stable_author,
             author_attestation: Some(author_attestation),
             keys: keys.into(),
+            retention: COMMONS_CHAT_PROFILE,
             checkpoint_authority: None,
             parking: Parking::new(COMMONS_CHAT_LANE, space_id),
         })
+    }
+
+    #[must_use]
+    pub fn with_retention(mut self, profile: GroupEncryptionProfile) -> Self {
+        self.retention = profile;
+        self
     }
 
     pub fn with_parking_limits(mut self, limits: ParkingLimits) -> Self {

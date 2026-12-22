@@ -204,6 +204,7 @@ async fn checkpoint_keeps_collection_lineage_and_accepts_a_child_after_pruning()
                     collection_id,
                     name: "field notes".into(),
                     fork: None,
+                    continues: None,
                     at_ms: 2,
                 },
             },
@@ -289,6 +290,7 @@ async fn checkpoint_keeps_collection_lineage_and_accepts_a_child_after_pruning()
                 event: CollectionEvent::Declared {
                     collection_id: fork_id,
                     name: "forked notes".into(),
+                    continues: None,
                     fork: Some(CollectionFork::new(
                         before.version.clone(),
                         before.selected.clone(),

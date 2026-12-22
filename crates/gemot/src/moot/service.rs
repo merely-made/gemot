@@ -30,7 +30,7 @@ use super::group::{MootGroup, MootGroupSnapshot, MootMembershipAction};
 use super::MootId;
 use super::records::{
     AvailabilityPolicy, CollectionChange, CollectionEvent, CollectionFork, CollectionId,
-    CollectionRef, CollectionView, ErasurePolicy, FaunaEntry, MootEvent, MootRetentionPolicy,
+    CollectionRef, CollectionView, ErasurePolicy, FaunaEntry, LogHandoff, MootEvent, MootRetentionPolicy,
     MootRoster, MootStore, MootStoreError, PolicyRevision, collection_cap, fauna_cap,
 };
 use super::tulpa::{
@@ -264,6 +264,8 @@ pub enum MootError {
     ForeignCollection,
     #[error("collection fork does not reproduce its named parent membership")]
     InvalidCollectionFork,
+    #[error("site log hand-off is not signed by the log for this collection")]
+    InvalidLogHandoff,
     #[error("collection does not have an effective current view")]
     CollectionUnknown,
     #[error("collection change does not name the exact current heads")]

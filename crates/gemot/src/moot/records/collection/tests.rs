@@ -54,6 +54,7 @@ fn causal_descendant_beats_ancestor_while_concurrent_edits_commute() {
             collection_id: id,
             name: "songs".into(),
             fork: None,
+            continues: None,
             at_ms: 1,
         },
     );
@@ -134,6 +135,7 @@ fn authority_changes_effective_selection_without_rewriting_version() {
             collection_id: id,
             name: "pages".into(),
             fork: None,
+            continues: None,
             at_ms: 1,
         },
     );
@@ -190,6 +192,7 @@ fn missing_and_foreign_changes_remain_pending() {
             collection_id: id,
             name: "pages".into(),
             fork: None,
+            continues: None,
             at_ms: 1,
         },
     );
@@ -253,4 +256,57 @@ fn fork_commitment_materializes_exact_parent_membership() {
     let mut false_fork = fork.clone();
     false_fork.selected.pop();
     assert!(!false_fork.verifies());
+}
+
+#[test]
+fn a_log_handoff_counts_only_when_the_log_signed_it_for_this_collection() {
+    let log = p2panda_core::SigningKey::from_bytes(&[9; 32]);
+    let collection = CollectionRef {
+        moot_id: MOOT,
+        collection_id: CollectionId([1; 32]),
+    };
+    let handoff = LogHandoff::sign(&log, collection, 2, [6; 32]);
+    let view = |handoff: LogHandoff| {
+        let mut roster = roster_with_fauna();
+        roster.collections = vec![CollectionFact {
+            event: CollectionEvent::Declared {
+                collection_id: collection.collection_id,
+                name: "Garden".into(),
+                fork: None,
+                continues: Some(Box::new(handoff)),
+                at_ms: 1,
+            },
+            by: CURATOR,
+            op_hash: [7; 32],
+        }];
+        roster
+            .authorized_collection(
+                MOOT,
+                collection.collection_id,
+                &Allowed([CURATOR, SHARER].into_iter().collect()),
+            )
+            .unwrap()
+    };
+    assert_eq!(view(handoff.clone()).continues, Some(handoff.clone()));
+
+    let mut later = handoff.clone();
+    later.seq_num = 3;
+    let elsewhere = LogHandoff::sign(
+        &log,
+        CollectionRef {
+            moot_id: MOOT,
+            collection_id: CollectionId([2; 32]),
+        },
+        2,
+        [6; 32],
+    );
+    for refused in [later, elsewhere] {
+        let view = view(refused);
+        assert_eq!(view.continues, None);
+        assert!(
+            view.pending
+                .iter()
+                .any(|item| item.reason == PendingCollectionReason::InvalidLogHandoff)
+        );
+    }
 }

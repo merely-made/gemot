@@ -2,6 +2,7 @@ pub mod collection;
 pub mod retention;
 pub mod roster;
 pub mod store;
+mod handoff;
 pub mod wire;
 
 #[cfg(test)]
@@ -12,6 +13,7 @@ pub use collection::{
     CollectionVersion, CollectionView, ContributionRef, PendingCollectionFact,
     PendingCollectionReason, SelectionCitation, collection_cap, membership_commitment,
 };
+pub use handoff::LogHandoff;
 pub use retention::{
     AvailabilityPolicy, CheckpointError, ErasurePolicy, GovernedCheckpointAuthority, KeepBound,
     LogFrontier, MootRetentionPolicy, MootRosterSnapshot, PolicyRevision, RetentionCheckpoint,

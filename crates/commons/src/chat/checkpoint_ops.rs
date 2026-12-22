@@ -185,7 +185,7 @@ impl<B: Backend + Clone> ChatReplica<B> {
             reason: EpochHoldReason::OfflineMember(hold.member),
         }));
         Ok(propose_epoch_pruning(
-            COMMONS_CHAT_PROFILE,
+            self.retention,
             &keys,
             &EpochRetentionFacts { checkpoint, holds },
         ))

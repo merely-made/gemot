@@ -41,7 +41,7 @@ const CHAT_LIMITS: CausalLimits = CausalLimits {
     max_payload_bytes: 1024 * 1024,
 };
 
-pub const COMMONS_CHAT_PROFILE: GroupEncryptionProfile = GroupEncryptionProfile::durable_data(8);
+pub const COMMONS_CHAT_PROFILE: GroupEncryptionProfile = GroupEncryptionProfile::bounded_durable();
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChatClass {
@@ -316,6 +316,7 @@ pub struct ChatReplica<B: Backend + Clone> {
     stable_author: [u8; 32],
     author_attestation: Option<DerivedKeyAttestation>,
     keys: GroupKeys,
+    retention: GroupEncryptionProfile,
     checkpoint_authority: Option<ChatCheckpointAuthority>,
     parking: Parking,
 }
