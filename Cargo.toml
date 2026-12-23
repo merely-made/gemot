@@ -76,7 +76,7 @@ git = "https://github.com/merely-made/errand.git"
 branch = "main"
 
 [workspace.dependencies.gemini-protocol]
-version = "=0.1.7"
+version = ">=0.1.7"
 git = "https://github.com/merely-made/errand.git"
 branch = "main"
 
