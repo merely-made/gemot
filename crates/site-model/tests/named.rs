@@ -9,8 +9,9 @@ use gemot_site::folder::{
     Folder, FolderError, folder_address, folder_body, open_folder_file, pack_folder,
 };
 use gemot_site::named::{
-    MAX_READERS, NamedError, READER_LABEL, name_clip, name_folder, open_named_clip,
-    open_named_folder, pack_named_clip, pack_named_folder, reader_keys,
+    ContentKey, Lock, MAX_LOCK_BYTES, MAX_READERS, NamedError, READER_LABEL, lock_on, name_clip,
+    name_folder, open_named_clip, open_named_folder, open_with_key, pack_named_clip,
+    pack_named_folder, reader_keys,
 };
 use gemot_site::shared_link::{open_shared, open_shared_as};
 use insigne::document::Role;
@@ -96,6 +97,32 @@ fn a_named_folder_opens_for_each_named_reader_and_nobody_the_link_is_forwarded_t
     let refused = open_shared_as(&address, &shared.file, &eve.secret(), None).unwrap_err();
     assert!(!refused.sealed());
     assert_eq!(refused.to_string(), "This is only for the people it names");
+}
+
+#[test]
+fn a_device_unlocks_one_file_from_its_lock_and_the_key_opens_no_other() {
+    let (ann, eve) = (reader(10), reader(12));
+    let shared = share(&[ann.public_key()], "Meet at noon.");
+    let address = address(&shared.link);
+    let sent = lock_on(&address, &shared.file, None).unwrap().to_bytes();
+    assert!(sent.len() <= MAX_LOCK_BYTES);
+    let lock = Lock::from_bytes(&sent).unwrap();
+    assert_eq!(lock.key(&eve.secret()), Err(NamedError::NotForThisReader));
+    let key = ContentKey::from_bytes(*lock.key(&ann.secret()).unwrap().as_bytes());
+    let opened = open_with_key(&address, &shared.file, &key, None).unwrap();
+    assert_eq!(opened.title.as_deref(), Some("Trip"));
+
+    let other = share(&[ann.public_key()], "Meet at one.");
+    let elsewhere = ClipLink::parse(&other.link).unwrap().address;
+    assert!(open_with_key(&elsewhere, &other.file, &key, None).is_err());
+
+    for damaged in [&sent[1..], &sent[..sent.len() - 1], &[2][..], &[]] {
+        assert_eq!(Lock::from_bytes(damaged), Err(NamedError::Shape));
+    }
+    assert_eq!(
+        Lock::from_bytes(&[sent.as_slice(), &[0]].concat()),
+        Err(NamedError::Shape)
+    );
 }
 
 #[test]
@@ -218,6 +245,11 @@ fn a_named_clip_opens_for_its_reader_and_an_edit_keeps_its_source() {
     address.pin = None;
     let opened = open_named_clip(&address, &file, &ann.secret(), None).unwrap();
     assert_eq!(opened.frame.payload, clip);
+    let lock = lock_on(&address, &file, None).unwrap();
+    let lock = Lock::from_bytes(&lock.to_bytes()).unwrap();
+    let key = lock.key(&ann.secret()).unwrap();
+    let unlocked = open_with_key(&address, &file, &key, None).unwrap();
+    assert_eq!(unlocked.markdown, clip.knot_body);
     assert!(matches!(
         open_named_clip(&address, &file, &eve.secret(), None),
         Err(ClipFileError::Named(NamedError::NotForThisReader))
