@@ -12,6 +12,7 @@ use gemot_site::named::{
     MAX_READERS, NamedError, READER_LABEL, name_clip, name_folder, open_named_clip,
     open_named_folder, pack_named_clip, pack_named_folder, reader_keys,
 };
+use gemot_site::shared_link::{open_shared, open_shared_as};
 use insigne::document::Role;
 use insigne::document::device::DeviceDocument;
 use insigne::document::directory::Directory;
@@ -85,6 +86,16 @@ fn a_named_folder_opens_for_each_named_reader_and_nobody_the_link_is_forwarded_t
         open_folder_file(&address, &shared.file, None),
         Err(FolderError::Sealed)
     ));
+    assert!(
+        open_shared(&address, &shared.file, None)
+            .unwrap_err()
+            .sealed()
+    );
+    let opened = open_shared_as(&address, &shared.file, &ann.secret(), None).unwrap();
+    assert_eq!(opened.title.as_deref(), Some("Trip"));
+    let refused = open_shared_as(&address, &shared.file, &eve.secret(), None).unwrap_err();
+    assert!(!refused.sealed());
+    assert_eq!(refused.to_string(), "This is only for the people it names");
 }
 
 #[test]
@@ -215,6 +226,9 @@ fn a_named_clip_opens_for_its_reader_and_an_edit_keeps_its_source() {
         open_clip_file(&address, &file, None),
         Err(ClipFileError::Clip(ClipError::Sealed))
     ));
+    assert!(open_shared(&address, &file, None).unwrap_err().sealed());
+    let shared = open_shared_as(&address, &file, &ann.secret(), None).unwrap();
+    assert_eq!(shared.markdown, "A passage.\n");
     let fork = fork_body(&opened.frame, &clip, "knot", 8).unwrap();
     assert_eq!(fork.fork_of, Some(opened.frame.edition.id));
     assert!(fork.sealed.is_none());
