@@ -6,9 +6,11 @@ pub use gemot_address as address;
 pub mod clip;
 pub mod clip_file;
 pub mod folder;
+pub mod folder_reading;
 #[cfg(feature = "named")]
 pub mod named;
 mod share_file;
+pub mod shared_link;
 pub use stickleback::edition as editions;
 pub mod remembered;
 pub mod site_log;
