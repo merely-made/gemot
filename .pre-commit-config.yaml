@@ -1,4 +1,4 @@
-# house hooks --no-decisions --bans . --bans crates/site-host --bans crates/site-model
+# house hooks --no-decisions --bans . --bans crates/site-host --bans crates/site-model --bans crates/community-records
 fail_fast: true
 default_install_hook_types: [pre-commit, post-commit, pre-push]
 default_stages: [pre-commit]
@@ -32,6 +32,12 @@ repos:
       - id: convergence-crates-site-model
         name: convergence crates/site-model
         entry: house convergence --manifest crates/site-model/Cargo.toml
+        language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
+        pass_filenames: false
+      - id: convergence-crates-community-records
+        name: convergence crates/community-records
+        entry: house convergence --manifest crates/community-records/Cargo.toml
         language: system
         files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false

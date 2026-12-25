@@ -14,6 +14,7 @@ generation, and federation layer of the Merely stack (promoted from
 | `mien` | [`crates/mien`](crates/mien) | Member standing, profiles, and community presentation |
 | `moothold` | [`crates/moothold`](crates/moothold) | Relay pools, bounded hosting consent, and community publication storage |
 | `commons-spine` | [`crates/commons`](crates/commons) | Shared graph and channel convergence profile for Places |
+| `community-records` | [`crates/community-records`](crates/community-records) | Nested workspace: the communities a person belongs to, as records of a domain Djinn keeps |
 | `gemot-site`, `gemot-site-host` | [`crates/site-model`](crates/site-model), [`crates/site-host`](crates/site-host) | Nested workspaces: shared small-web site model, Gemtext/Scroll/Markdown/HTML writers (`site-build`), local serving, and `site-publish` |
 
 ## Boundaries

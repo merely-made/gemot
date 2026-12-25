@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["crates/address", "crates/site-model", "crates/site-host"]
+exclude = ["crates/address", "crates/site-model", "crates/site-host", "crates/community-records"]
 members = [
     "crates/gemot",
     "crates/mooting",
