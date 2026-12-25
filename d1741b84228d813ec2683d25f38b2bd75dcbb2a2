@@ -7160,7 +7160,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 [[package]]
 name = "mere"
 version = "0.1.0"
-source = "git+https://github.com/merely-made/mere.git?branch=main#65a7bbeebdd68abd436c8bfdb19df817e5c870cb"
+source = "git+https://github.com/merely-made/mere.git?branch=main#03d24b29734022e7b9b8585fb16304e26bdabe07"
 dependencies = [
  "eidetic",
  "getrandom",
@@ -7192,7 +7192,7 @@ dependencies = [
 [[package]]
 name = "mere-jsonld"
 version = "0.1.0"
-source = "git+https://github.com/merely-made/mere.git?branch=main#65a7bbeebdd68abd436c8bfdb19df817e5c870cb"
+source = "git+https://github.com/merely-made/mere.git?branch=main#03d24b29734022e7b9b8585fb16304e26bdabe07"
 dependencies = [
  "getrandom",
  "oxiri",
@@ -7214,7 +7214,7 @@ dependencies = [
 [[package]]
 name = "mere-rdfc"
 version = "0.1.0"
-source = "git+https://github.com/merely-made/mere.git?branch=main#65a7bbeebdd68abd436c8bfdb19df817e5c870cb"
+source = "git+https://github.com/merely-made/mere.git?branch=main#03d24b29734022e7b9b8585fb16304e26bdabe07"
 dependencies = [
  "getrandom",
  "oxrdf",
@@ -7224,17 +7224,19 @@ dependencies = [
 [[package]]
 name = "mere-records"
 version = "0.1.0"
-source = "git+https://github.com/merely-made/mere.git?branch=main#65a7bbeebdd68abd436c8bfdb19df817e5c870cb"
+source = "git+https://github.com/merely-made/mere.git?branch=main#03d24b29734022e7b9b8585fb16304e26bdabe07"
 dependencies = [
  "mere",
+ "petgraph",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]
 name = "mere-test-surface"
 version = "0.0.1"
-source = "git+https://github.com/merely-made/mere.git?branch=main#65a7bbeebdd68abd436c8bfdb19df817e5c870cb"
+source = "git+https://github.com/merely-made/mere.git?branch=main#03d24b29734022e7b9b8585fb16304e26bdabe07"
 dependencies = [
  "mere",
  "oxrdf",
