@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use gemot::moot::group::{
     MootGroup, MootGroupError, MootGroupHandle, MootGroupOperation, MootGroupOperationId,
@@ -302,12 +303,14 @@ fn c5_session_cold_reopen_keeps_epochs_and_membership() {
 
 #[test]
 fn c6_group_key_lane_runs_on_muniment() {
-    let a_identity = InMemoryProvider::from_seed([0xa1; 32]);
-    let b_identity = InMemoryProvider::from_seed([0xb2; 32]);
-    let a_lane = GroupKeyLane::for_identity(MemoryBackend::new(), GROUP, &a_identity).unwrap();
-    let b_lane = GroupKeyLane::for_identity(MemoryBackend::new(), GROUP, &b_identity).unwrap();
-    let (mut a, a_prekey) = GroupSession::new(GROUP, &a_identity).unwrap();
-    let (mut b, b_prekey) = GroupSession::new(GROUP, &b_identity).unwrap();
+    let a_identity = Arc::new(InMemoryProvider::from_seed([0xa1; 32]));
+    let b_identity = Arc::new(InMemoryProvider::from_seed([0xb2; 32]));
+    let a_lane =
+        GroupKeyLane::for_identity(MemoryBackend::new(), GROUP, a_identity.clone()).unwrap();
+    let b_lane =
+        GroupKeyLane::for_identity(MemoryBackend::new(), GROUP, b_identity.clone()).unwrap();
+    let (mut a, a_prekey) = GroupSession::new(GROUP, a_identity.as_ref()).unwrap();
+    let (mut b, b_prekey) = GroupSession::new(GROUP, b_identity.as_ref()).unwrap();
     a.register_prekey(&b_prekey).unwrap();
     b.register_prekey(&a_prekey).unwrap();
     a.create(&[]).unwrap();
