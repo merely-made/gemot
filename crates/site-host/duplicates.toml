@@ -130,14 +130,14 @@ holders = [
 
 [[duplicate]]
 crate = "thiserror"
-copies = ["1.0.69 from crates.io", "2.0.21 from crates.io"]
+copies = ["1.0.69 from crates.io", "2.0.24 from crates.io"]
 holders = [
   { holds = "1.0.69", holder = "jni 0.21.1", class = "goes with it" },
 ]
 
 [[duplicate]]
 crate = "thiserror-impl"
-copies = ["1.0.69 from crates.io", "2.0.21 from crates.io"]
+copies = ["1.0.69 from crates.io", "2.0.24 from crates.io"]
 holders = [
   { holds = "1.0.69", holder = "thiserror 1.0.69", class = "goes with it" },
 ]
@@ -186,11 +186,9 @@ holders = [
   { holds = "0.61.2", holder = "netdev 0.48.1", class = "latest" },
   { holds = "0.61.2", holder = "noq-udp 1.7.0", class = "latest" },
   { holds = "0.61.2", holder = "nu-ansi-term 0.50.3", class = "latest" },
-  { holds = "0.61.2", holder = "rustix 1.1.6", class = "latest" },
   { holds = "0.61.2", holder = "rustls-platform-verifier 0.7.1", class = "latest" },
   { holds = "0.61.2", holder = "socket2 0.6.7", class = "latest" },
   { holds = "0.61.2", holder = "tempfile 3.27.0", class = "latest" },
-  { holds = "0.61.2", holder = "tokio 1.54.2", class = "latest" },
   { holds = "0.61.2", holder = "winapi-util 0.1.11", class = "latest" },
 ]
 
