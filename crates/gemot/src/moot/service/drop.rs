@@ -108,6 +108,13 @@ impl<B: Backend + Clone> Moot<B> {
         });
         let domains = DomainEvidence {
             version: DOMAIN_EVIDENCE_VERSION,
+            directory_operations: export_topic_operations::<B, crate::moot::directory::PresentationExt, u64>(
+                &self.directory.sync_store(),
+                &p2panda_core::Topic::from(self.moot_id.0),
+                DropExportProfile::default(),
+            )
+            .await
+            .map_err(|_| MootError::DomainEvidenceMalformed)?,
             membership_operations: self.membership.drop_records().await?,
             standing_operations: export_topic_operations::<B, StandingExt, u64>(
                 &self.standing.sync_store(),
@@ -232,6 +239,7 @@ impl<B: Backend + Clone> Moot<B> {
             )?
             .unwrap_or(DomainEvidence {
                 version: DOMAIN_EVIDENCE_VERSION,
+                directory_operations: Vec::new(),
                 membership_operations: Vec::new(),
                 standing_operations: Vec::new(),
                 tulpa_operations: Vec::new(),
@@ -301,6 +309,13 @@ impl<B: Backend + Clone> Moot<B> {
         drop_id: DropId,
         records: Vec<DropRecord>,
     ) -> Result<MootDropImportReceipt, MootError> {
+        let domains = self.domain_evidence(&records)?;
+        for record in &domains.directory_operations {
+            let presentation = decode_operation_record::<crate::moot::directory::PresentationExt>(record)
+                .map_err(|_| MootError::DomainEvidenceMalformed)?
+                .ok_or(MootError::DomainEvidenceMalformed)?;
+            self.directory.accept(&presentation).await?;
+        }
         let evidence = self.constitution_evidence(&records)?;
         let constitution_operations = self.governance.accept_drop_records(&evidence).await?;
         let delegation_evidence = self.delegation_evidence(&records)?;
@@ -308,7 +323,6 @@ impl<B: Backend + Clone> Moot<B> {
             .delegations
             .accept_drop_records(&delegation_evidence)
             .await?;
-        let domains = self.domain_evidence(&records)?;
         let membership_operations = self
             .membership
             .accept_drop_records(&domains.membership_operations)

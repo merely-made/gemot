@@ -20,6 +20,8 @@ pub struct MootGroupExt {
     pub moot_id: [u8; 32],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commitment: Option<MembershipCommitment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +77,10 @@ pub enum MootGroupWireError {
     AttestationMismatch,
     #[error("membership author attestation contains an invalid public key")]
     InvalidIdentity,
+    #[error("membership requires the place machine directory")]
+    NeedsDirectory,
+    #[error("membership names both an attestation and a listed writer")]
+    AmbiguousAuthor,
 }
 
 pub fn membership_identity_salt(moot_id: [u8; 32]) -> Vec<u8> {
@@ -96,6 +102,7 @@ pub fn to_operation_seed(
         MootGroupExt {
             moot_id,
             commitment: None,
+            persona: None,
         },
         record,
         seq_num,
@@ -119,6 +126,7 @@ pub fn to_operation_signed(
         MootGroupExt {
             moot_id,
             commitment: None,
+            persona: None,
         },
         record,
         seq_num,
@@ -186,8 +194,23 @@ pub fn from_operation(
 pub fn to_group_operation(
     operation: &Operation<MootGroupExt>,
 ) -> Result<MootGroupOperation, MootGroupWireError> {
+    if operation.header.extensions.persona.is_some() {
+        return Err(MootGroupWireError::NeedsDirectory);
+    }
+    admitted_change(operation)
+}
+
+/// For the membership store only. Named operations passed both the signature
+/// check and the directory at ingress; a later removal does not erase that history.
+pub(super) fn admitted_change(
+    operation: &Operation<MootGroupExt>,
+) -> Result<MootGroupOperation, MootGroupWireError> {
     let record = from_operation(operation)?;
-    let author = stable_author(operation, record.author_attestation.as_ref())?;
+    let author = match operation.header.extensions.persona {
+        Some(_) if record.author_attestation.is_some() => return Err(MootGroupWireError::AmbiguousAuthor),
+        Some(persona) => persona,
+        None => stable_author(operation, record.author_attestation.as_ref())?,
+    };
     Ok(MootGroupOperation {
         id: MootGroupOperationId(*operation.hash.as_bytes()),
         author: MootGroupHandle(author),

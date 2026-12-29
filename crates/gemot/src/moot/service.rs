@@ -107,6 +107,8 @@ struct DelegationEvidence {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct DomainEvidence {
     version: u16,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    directory_operations: Vec<DropRecord>,
     membership_operations: Vec<DropRecord>,
     #[serde(alias = "tessera_operations")]
     standing_operations: Vec<DropRecord>,
@@ -219,6 +221,8 @@ pub struct MootDropImportReceipt {
 #[derive(Debug, thiserror::Error)]
 pub enum MootError {
     #[error(transparent)]
+    Directory(#[from] super::directory::DirectoryError),
+    #[error(transparent)]
     Governance(#[from] MootGovernanceError),
     #[error(transparent)]
     Store(#[from] MootStoreError),
@@ -306,6 +310,7 @@ impl AuthorityProvider for CurrentCollectionAuthority<'_> {
 
 #[derive(Clone)]
 pub struct Moot<B> {
+    directory: super::directory::PlaceDirectory<B>,
     moot_id: MootId,
     governance: MootGovernance<B>,
     objects: MootStore<B>,
@@ -321,15 +326,17 @@ pub type MootFile = Moot<RedbBackend>;
 
 impl Moot<MemoryBackend> {
     pub fn in_memory(moot_id: MootId, founder: [u8; 32], retention: MootRetentionSettings) -> Self {
+        let directory = super::directory::PlaceDirectory::in_memory(moot_id.0);
         Self {
             moot_id,
+            directory: directory.clone(),
             governance: MootGovernance::in_memory(moot_id.0, founder),
             objects: MootStore::in_memory(),
             standing: StandingStore::in_memory(),
             tulpa: TulpaStore::in_memory(),
             flora: FloraStore::in_memory(),
             delegations: MootDelegationStore::in_memory(moot_id.0),
-            membership: MootGroupStore::in_memory(moot_id.0),
+            membership: MootGroupStore::in_memory(moot_id.0).with_directory(directory),
             retention,
         }
     }
@@ -343,6 +350,7 @@ impl Moot<RedbBackend> {
         retention: MootRetentionSettings,
     ) -> Result<Self, MootError> {
         std::fs::create_dir_all(directory.as_ref())?;
+        let machines = super::directory::PlaceDirectory::open(directory.as_ref(), moot_id.0)?;
         let service = Self {
             moot_id,
             governance: MootGovernance::open(
@@ -350,6 +358,7 @@ impl Moot<RedbBackend> {
                 moot_id.0,
                 founder,
             )?,
+            directory: machines.clone(),
             objects: MootStore::at_path(directory.as_ref().join("objects.redb"))?,
             standing: StandingFileStore::open(standing_store_path(directory.as_ref()))?,
             tulpa: TulpaFileStore::open(directory.as_ref().join("tulpa.redb"))?,
@@ -361,7 +370,7 @@ impl Moot<RedbBackend> {
             membership: super::group::store::MootGroupFileStore::open(
                 directory.as_ref().join("membership.redb"),
                 moot_id.0,
-            )?,
+            )?.with_directory(machines),
             retention,
         };
         match service.governance.snapshot().await {
@@ -377,6 +386,7 @@ impl Moot<RedbBackend> {
         moot_id: MootId,
         retention: MootRetentionSettings,
     ) -> Result<Self, MootError> {
+        let machines = super::directory::PlaceDirectory::open(directory.as_ref(), moot_id.0)?;
         let service = Self {
             moot_id,
             governance: MootGovernance::open_existing(
@@ -384,6 +394,7 @@ impl Moot<RedbBackend> {
                 moot_id.0,
             )
             .await?,
+            directory: machines.clone(),
             objects: MootStore::at_path(directory.as_ref().join("objects.redb"))?,
             standing: StandingFileStore::open(standing_store_path(directory.as_ref()))?,
             tulpa: TulpaFileStore::open(directory.as_ref().join("tulpa.redb"))?,
@@ -395,7 +406,7 @@ impl Moot<RedbBackend> {
             membership: super::group::store::MootGroupFileStore::open(
                 directory.as_ref().join("membership.redb"),
                 moot_id.0,
-            )?,
+            )?.with_directory(machines),
             retention,
         };
         service.refresh_retention_authority().await?;
@@ -434,6 +445,10 @@ impl<B: Backend + Clone> Moot<B> {
 
     pub fn governance(&self) -> &MootGovernance<B> {
         &self.governance
+    }
+
+    pub fn machine_directory(&self) -> &super::directory::PlaceDirectory<B> {
+        &self.directory
     }
 
     pub fn membership_store(&self) -> &MootGroupStore<B> {

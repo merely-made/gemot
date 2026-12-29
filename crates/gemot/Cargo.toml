@@ -61,6 +61,7 @@ optional = true
 [dependencies.insigne]
 workspace = true
 features = [
+    "document",
     "verify",
 ]
 
@@ -91,6 +92,7 @@ workspace = true
 
 [dependencies.stickleback]
 workspace = true
+features = ["directory"]
 
 [dependencies.proofs]
 workspace = true

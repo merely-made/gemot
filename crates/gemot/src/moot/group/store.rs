@@ -12,13 +12,15 @@ use stickleback::{
 
 use super::wire::{
     MembershipCommitment, MembershipCommitmentRequest, MootGroupExt, MootGroupWireError,
-    from_operation, membership_identity_salt, sign_record, to_group_operation,
+    admitted_change, from_operation, membership_identity_salt, sign_record,
 };
 use super::{
     MootGroup, MootGroupError, MootGroupOperation, MootGroupSnapshot, MootMembershipAction,
     MootMembershipRecord,
 };
-use stickleback::DropRecord;
+use stickleback::{DropRecord, Writer};
+use super::super::directory::{DirectoryError, PlaceDirectory, PlaceWriters, Unlisted};
+mod waiting;
 
 const LOG_ID: u64 = 0;
 const MAX_DEPENDENCIES: usize = 64;
@@ -28,6 +30,8 @@ const MAX_INITIAL_MEMBERS: usize = 4096;
 pub enum MootGroupStoreError {
     #[error(transparent)]
     Store(#[from] StoreError),
+    #[error(transparent)]
+    Directory(#[from] DirectoryError),
     #[error(transparent)]
     Process(#[from] ProcessError),
     #[error(transparent)]
@@ -46,8 +50,8 @@ pub enum MootGroupStoreError {
     Drop(String),
 }
 
-#[derive(Clone, Copy)]
 struct MembershipPolicy {
+    writers: Option<PlaceWriters>,
     moot_id: [u8; 32],
 }
 
@@ -72,8 +76,17 @@ impl OperationPolicy<MootGroupExt> for MembershipPolicy {
         let record = from_operation(operation)
             .map_err(|error| Reject::new("invalid-membership-record", error.to_string()))?;
         validate_record(&record)?;
-        to_group_operation(operation)
+        admitted_change(operation)
             .map_err(|error| Reject::new("invalid-membership-author", error.to_string()))?;
+        if let Some(persona) = signed.extensions.persona {
+            let writers = self.writers.as_ref().ok_or_else(|| {
+                Reject::new("membership-no-directory", "no directory is attached to this store")
+            })?;
+            writers.author(persona, *signed.verifying_key.as_bytes()).map_err(|reason| {
+                let code = if reason == Unlisted::Pending { waiting::WAIT } else { "membership-unlisted" };
+                Reject::new(code, reason.to_string())
+            })?;
+        }
         Ok(Admission::keep(StoreTarget::new(
             Topic::from(self.moot_id),
             LOG_ID,
@@ -123,6 +136,7 @@ fn validate_record(record: &MootMembershipRecord) -> Result<(), Reject> {
 
 #[derive(Clone)]
 pub struct MootGroupStore<B> {
+    directory: Option<PlaceDirectory<B>>,
     moot_id: [u8; 32],
     store: MunimentStore<B, MootGroupExt>,
 }
@@ -133,6 +147,7 @@ impl MootGroupStore<MemoryBackend> {
     pub fn in_memory(moot_id: [u8; 32]) -> Self {
         Self {
             moot_id,
+            directory: None,
             store: MunimentStore::new(MemoryBackend::new()),
         }
     }
@@ -142,12 +157,18 @@ impl MootGroupStore<RedbBackend> {
     pub fn open(path: impl AsRef<Path>, moot_id: [u8; 32]) -> Result<Self, MootGroupStoreError> {
         Ok(Self {
             moot_id,
+            directory: None,
             store: MunimentStore::new(RedbBackend::open(path)?),
         })
     }
 }
 
 impl<B: Backend + Clone> MootGroupStore<B> {
+    pub(crate) fn with_directory(mut self, directory: PlaceDirectory<B>) -> Self {
+        self.directory = Some(directory);
+        self
+    }
+
     pub fn sync_store(&self) -> MunimentStore<B, MootGroupExt> {
         self.store.clone()
     }
@@ -156,13 +177,16 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         &self,
         operation: &Operation<MootGroupExt>,
     ) -> Result<bool, MootGroupStoreError> {
-        let processor = OperationProcessor::new(
-            self.store.clone(),
-            MembershipPolicy {
-                moot_id: self.moot_id,
-            },
-        );
-        Ok(processor.process(operation).await?.inserted())
+        let processor = self.processor().await?;
+        match processor.process(operation).await {
+            Err(ProcessError::Rejected(reason)) if reason.code == waiting::WAIT => {
+                self.hold(operation).await?;
+                // A presentation can race the first check.
+                self.reconsider().await?;
+                Ok(self.get(&operation.hash).await?.is_some())
+            }
+            result => Ok(result?.inserted()),
+        }
     }
 
     pub async fn get(
@@ -199,7 +223,7 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         let key = SigningKey::from_bytes(&signing_seed);
         let writer = *key.verifying_key().as_bytes();
         let sign = move |bytes: &[u8]| Ok(key.sign(bytes).to_bytes());
-        self.author_record(writer, sign, None, action, commitment, None)
+        self.author_record(writer, sign, (None, None), action, commitment, None)
             .await
     }
 
@@ -269,7 +293,7 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         self.author_record(
             writer,
             sign,
-            Some(attestation),
+            (Some(attestation), None),
             action,
             commitment,
             reviewed,
@@ -277,11 +301,34 @@ impl<B: Backend + Clone> MootGroupStore<B> {
         .await
     }
 
+    pub async fn author_with_device(
+        &self,
+        persona: [u8; 32],
+        keys: &dyn identity::DeviceKeyProvider,
+        action: MootMembershipAction,
+    ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
+        let id = identity::PersonaId::for_master(&persona);
+        let label = super::super::directory::writer_label(self.moot_id);
+        let key = keys.author_public_key(id, label.as_bytes())?.to_bytes();
+        let sign = |msg: &[u8]| keys.author_sign(id, label.as_bytes(), msg)
+            .map(|signature| signature.to_bytes()).map_err(|error| error.to_string());
+        self.author_record(key, sign, (None, Some(persona)), action, None, None).await
+    }
+
+    pub async fn author_listed(
+        &self, writer: &Writer, action: MootMembershipAction, commitment: Option<MembershipCommitment>,
+    ) -> Result<Operation<MootGroupExt>, MootGroupStoreError> {
+        let persona = writer.persona().ok_or(MootGroupWireError::NeedsDirectory)?;
+        self.author_record(
+            writer.public_key(), writer.signer(), (None, Some(persona)), action, commitment, None,
+        ).await
+    }
+
     async fn author_record(
         &self,
         writer: [u8; 32],
         sign: impl Fn(&[u8]) -> Result<[u8; 64], String>,
-        author_attestation: Option<insigne::DerivedKeyAttestation>,
+        proof: (Option<insigne::DerivedKeyAttestation>, Option<[u8; 32]>),
         action: MootMembershipAction,
         commitment: Option<MembershipCommitment>,
         reviewed: Option<MootGroup>,
@@ -290,7 +337,9 @@ impl<B: Backend + Clone> MootGroupStore<B> {
             Some(group) => group,
             None => self.group().await?,
         };
+        let (author_attestation, persona) = proof;
         let extensions = MootGroupExt {
+            persona,
             moot_id: self.moot_id,
             commitment,
         };
@@ -318,10 +367,13 @@ impl<B: Backend + Clone> MootGroupStore<B> {
             None => (0, None),
         };
         let operation = sign_record(writer, sign, extensions, &record, seq_num, backlink)?;
-        let translated = to_group_operation(&operation)?;
+        let processor = self.processor().await?;
+        processor.preflight(&operation)?;
+        let translated = admitted_change(&operation)?;
         let mut preflight = group;
         preflight.apply_verified(&translated)?;
-        self.accept(&operation).await?;
+        // Local work never waits on a missing document.
+        self.processor().await?.process(&operation).await?;
         Ok(operation)
     }
 
@@ -350,12 +402,13 @@ impl<B: Backend + Clone> MootGroupStore<B> {
     }
 
     async fn materialize(&self) -> Result<MaterializedGroup, MootGroupStoreError> {
+        self.reconsider().await?;
         let operations = self.operations().await?;
         let retained = operations.len();
         let mut pending: Vec<_> = operations
             .iter()
             .map(|op| {
-                to_group_operation(op)
+                admitted_change(op)
                     .map(|change| (change, op.header.extensions.commitment.is_some()))
             })
             .collect::<Result<_, _>>()?;

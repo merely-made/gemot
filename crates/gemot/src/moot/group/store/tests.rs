@@ -424,6 +424,7 @@ async fn peer_checks_the_old_role_at_signed_heads_after_dependencies_arrive() {
             |bytes| Ok(manager.sign(bytes).to_bytes()),
             MootGroupExt {
                 moot_id: MOOT,
+                persona: None,
                 commitment: Some(commitment()),
             },
             &record,

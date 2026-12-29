@@ -1,6 +1,7 @@
 pub mod artifact;
 pub mod constitution;
 pub mod delegation;
+pub mod directory;
 pub mod flora;
 pub mod group;
 pub mod hosting;
@@ -36,7 +37,7 @@ pub use group::{
 };
 pub use id::MootId;
 pub use lanes::{
-    GEMOT_CONSTITUTION_LANE, GEMOT_DELEGATION_LANE, GEMOT_FLORA_LANE, GEMOT_MEMBERSHIP_LANE,
+    GEMOT_DIRECTORY_LANE, GEMOT_CONSTITUTION_LANE, GEMOT_DELEGATION_LANE, GEMOT_FLORA_LANE, GEMOT_MEMBERSHIP_LANE,
     GEMOT_RECORDS_LANE, GEMOT_STANDING_LANE, GEMOT_TULPA_LANE, MootLanes,
 };
 pub use records::{

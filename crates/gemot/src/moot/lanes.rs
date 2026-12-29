@@ -6,6 +6,7 @@ use p2panda_core::Operation;
 use stickleback::{JoinError, lane_id};
 
 use super::MootGroupExt;
+use super::directory::PresentationExt;
 use super::constitution::ConstitutionExt;
 use super::delegation::MootDelegationExt;
 use super::flora::FloraExt;
@@ -14,6 +15,7 @@ use super::service::Moot;
 use super::tulpa::TulpaExt;
 use mien::StandingExt;
 
+pub const GEMOT_DIRECTORY_LANE: &str = "gemot/directory/v1";
 pub const GEMOT_CONSTITUTION_LANE: &str = "gemot/constitution/v1";
 pub const GEMOT_DELEGATION_LANE: &str = "gemot/delegation/v1";
 pub const GEMOT_MEMBERSHIP_LANE: &str = "gemot/membership/v1";
@@ -23,6 +25,7 @@ pub const GEMOT_TULPA_LANE: &str = "gemot/tulpa/v1";
 pub const GEMOT_FLORA_LANE: &str = "gemot/flora/v1";
 
 pub struct MootLanes {
+    pub directory: JoinedSpace<PresentationExt>,
     pub constitution: JoinedSpace<ConstitutionExt>,
     pub delegation: JoinedSpace<MootDelegationExt>,
     pub membership: JoinedSpace<MootGroupExt>,
@@ -33,7 +36,7 @@ pub struct MootLanes {
 }
 
 impl MootLanes {
-    pub fn sync_status(&self) -> [SyncStatus; 7] {
+    pub fn sync_status(&self) -> [SyncStatus; 8] {
         [
             self.constitution.sync_status(),
             self.delegation.sync_status(),
@@ -42,10 +45,11 @@ impl MootLanes {
             self.standing.sync_status(),
             self.tulpa.sync_status(),
             self.flora.sync_status(),
+            self.directory.sync_status(),
         ]
     }
 
-    pub fn status_handles(&self) -> [Arc<Mutex<SyncStatus>>; 7] {
+    pub fn status_handles(&self) -> [Arc<Mutex<SyncStatus>>; 8] {
         [
             self.constitution.status_handle(),
             self.delegation.status_handle(),
@@ -54,6 +58,7 @@ impl MootLanes {
             self.standing.status_handle(),
             self.tulpa.status_handle(),
             self.flora.status_handle(),
+            self.directory.status_handle(),
         ]
     }
 
@@ -99,6 +104,28 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
         peers: &impl PeerSource,
     ) -> Result<MootLanes, JoinError> {
         let moot = self.moot_id().0;
+
+        let directory = self.machine_directory().clone();
+        let waiting = self.membership_store().clone();
+        let directory = JoinedSpace::join::<_, u64, _, _>(
+            host,
+            peers,
+            lane_id(GEMOT_DIRECTORY_LANE, moot),
+            directory.sync_store(),
+            moot,
+            move |operation: Operation<PresentationExt>| {
+                let held = directory.clone();
+                let waiting = waiting.clone();
+                async move {
+                    let added = matches!(held.accept(&operation).await, Ok(true));
+                    if added {
+                        // On a storage failure the next materialization also retries.
+                        let _ = waiting.reconsider().await;
+                    }
+                    added
+                }
+            },
+        ).await?;
 
         let governance = self.governance().clone();
         let constitution = JoinedSpace::join::<_, u64, _, _>(
@@ -199,6 +226,7 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
         .await?;
 
         Ok(MootLanes {
+            directory,
             constitution,
             delegation,
             membership,
