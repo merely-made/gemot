@@ -55,6 +55,8 @@ pub enum ChatClass {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatExt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<[u8; 32]>,
     pub space_id: [u8; 32],
     pub class: ChatClass,
     #[serde(default)]
@@ -114,6 +116,8 @@ struct ChatAuthored<T> {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ChatAuthorBindingError {
+    #[error("conflicting chat author proofs")]
+    ConflictingProofs,
     #[error("unsupported authored-chat payload version {0}")]
     UnsupportedVersion(u16),
     #[error("derived chat-author attestation does not check for this space: {0}")]

@@ -23,6 +23,23 @@ impl<B: Backend + Clone> ChatReplica<B> {
         }
     }
 
+    pub fn for_listed(
+        backend: B,
+        space_id: [u8; 32],
+        signer: Writer,
+        keys: impl Into<GroupKeys>,
+        place: [u8; 32],
+        check: stickleback::PlaceWriterCheck,
+    ) -> Result<Self, &'static str> {
+        let stable_author = signer.persona().ok_or("missing listed chat writer")?;
+        Ok(Self {
+            store: MunimentStore::new(backend), space_id, signer, stable_author,
+            author_attestation: None, keys: keys.into(),
+            retention: COMMONS_CHAT_PROFILE, checkpoint_authority: None,
+            parking: Parking::new(COMMONS_CHAT_LANE, space_id).listed(place, check),
+        })
+    }
+
     pub fn for_identity(
         backend: B,
         space_id: [u8; 32],

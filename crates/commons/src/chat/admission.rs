@@ -40,6 +40,12 @@ pub(super) fn stable_chat_author<T>(
     record: &ChatAuthored<T>,
 ) -> Result<[u8; 32], ChatAuthorBindingError> {
     let signer = *operation.header.verifying_key.as_bytes();
+    if let Some(persona) = operation.header.extensions.persona {
+        if record.author_attestation.is_some() {
+            return Err(ChatAuthorBindingError::ConflictingProofs);
+        }
+        return Ok(persona);
+    }
     let Some(attestation) = &record.author_attestation else {
         return Ok(signer);
     };
@@ -123,13 +129,17 @@ pub(super) async fn accept_or_park<B: Backend + Clone>(
     parking: &Parking,
     operation: &Operation<ChatExt>,
 ) -> Result<bool, ChatError> {
+    let known = parking.known(operation, operation.header.extensions.persona)?;
     if let Ok((envelope, log)) = chat_header(space_id, checkpoint_authority.as_ref(), operation)
         && parking
-            .should_park(store, operation, log.id(), keys.contains(&envelope.epoch))
+            .should_park(store, operation, log.id(), known && keys.contains(&envelope.epoch))
             .await?
         && parking.park(store.backend(), operation, log.id()).await?
     {
         return Ok(false);
+    }
+    if !known {
+        return Err(ProcessError::Rejected(Reject::new("chat-awaiting-writer", "cannot hold unknown writer")).into());
     }
     let retained = split_chat_records(load_operations_from_store(store, space_id).await?);
     admit_onto(

@@ -31,6 +31,7 @@ impl<B: Backend + Clone> ChatReplica<B> {
                 .seq_num(seq_num)
                 .backlink(backlink.map(Hash::from)),
             ChatExt {
+                persona: self.signer.persona(),
                 space_id: self.space_id,
                 class,
                 parents,
@@ -126,6 +127,7 @@ impl<B: Backend + Clone> ChatReplica<B> {
                 |operation| {
                     let (envelope, _) = chat_header(self.space_id, authority, operation).ok()?;
                     Some(ParkedHeader {
+                        waiting_for_writer: !self.parking.known(operation, operation.header.extensions.persona).ok()?,
                         parents: operation.header.extensions.parents.clone(),
                         epoch_held: keys.contains(&envelope.epoch),
                     })
@@ -163,6 +165,9 @@ impl<B: Backend + Clone> ChatReplica<B> {
         operation: &Operation<ChatExt>,
         retained: RetainedChatRecords,
     ) -> Result<bool, ChatError> {
+        if !self.parking.known(operation, operation.header.extensions.persona)? {
+            return Err(ProcessError::Rejected(Reject::new("chat-awaiting-writer", "missing local writer")).into());
+        }
         admit_onto(
             &self.store,
             self.space_id,

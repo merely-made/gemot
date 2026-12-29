@@ -36,12 +36,15 @@ pub enum GraphEncryption {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EncryptedCommonsExt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<[u8; 32]>,
     pub encryption: GraphEncryption,
     pub container: [u8; 32],
     pub parents: Vec<[u8; 32]>,
 }
 
 impl GraphHeader for EncryptedCommonsExt {
+    fn listed_persona(&self) -> Option<[u8; 32]> { self.persona }
     fn container(&self) -> [u8; 32] {
         self.container
     }
@@ -131,13 +134,14 @@ async fn accept_into<B: Backend + Clone + Send + Sync + 'static>(
     operation: &Operation<EncryptedCommonsExt>,
 ) -> Result<bool, ProcessError> {
     let keys = keys.current();
+    let known = parking.known(operation, operation.header.extensions.persona)?;
     if let Ok(envelope) = sealed_header(container, operation)
         && parking
             .should_park(
                 store,
                 operation,
                 COMMONS_LOG,
-                keys.contains(&envelope.epoch),
+                known && keys.contains(&envelope.epoch),
             )
             .await?
         && parking
@@ -145,6 +149,9 @@ async fn accept_into<B: Backend + Clone + Send + Sync + 'static>(
             .await?
     {
         return Ok(false);
+    }
+    if !known {
+        return Err(Reject::new("commons-awaiting-writer", "cannot hold unknown writer").into());
     }
     admit_with(store, container, keys, operation, &[]).await
 }
@@ -195,6 +202,7 @@ fn to_encrypted_operation(
             .seq_num(authored.seq_num)
             .backlink(authored.backlink.map(Hash::from)),
         EncryptedCommonsExt {
+            persona: signer.persona(),
             encryption: GraphEncryption::GroupData,
             container,
             parents: authored.parents,
@@ -235,6 +243,23 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
             keys: keys.into(),
             parking: Parking::new(COMMONS_ENCRYPTED_GRAPH_LANE, container),
         }
+    }
+
+    pub fn for_listed(
+        backend: B,
+        container: [u8; 32],
+        signer: stickleback::Writer,
+        keys: impl Into<GroupKeys>,
+        place: [u8; 32],
+        check: stickleback::PlaceWriterCheck,
+    ) -> Result<Self, &'static str> {
+        signer.persona().ok_or("missing listed graph writer")?;
+        Ok(Self {
+            store: MunimentStore::new(backend), container,
+            writer: WriterId(signer.public_key()), signer,
+            writer_attestation: None, keys: keys.into(),
+            parking: Parking::new(COMMONS_ENCRYPTED_GRAPH_LANE, container).listed(place, check),
+        })
     }
 
     pub fn for_identity(
@@ -324,7 +349,14 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
             authored,
             self.writer_attestation.clone(),
         )?;
-        self.accept(&operation).await?;
+        if !self.parking.known(&operation, operation.header.extensions.persona)? {
+            return Err(ProcessError::Rejected(Reject::new(
+                "commons-awaiting-writer", "local machine proof is unavailable",
+            )).into());
+        }
+        if !self.accept(&operation).await? {
+            return Err(ReplicaError::PendingHistory(1));
+        }
         Ok(operation)
     }
 
@@ -350,6 +382,7 @@ impl<B: Backend + Clone + Send + Sync + 'static> EncryptedReplica<B> {
                 |operation| {
                     let envelope = sealed_header(self.container, operation).ok()?;
                     Some(ParkedHeader {
+                        waiting_for_writer: !self.parking.known(operation, operation.header.extensions.persona).ok()?,
                         parents: operation.header.extensions.parents.clone(),
                         epoch_held: keys.contains(&envelope.epoch),
                     })

@@ -79,6 +79,62 @@ macro_rules! shared_script {
 }
 
 #[tokio::test]
+async fn listed_chat_and_graph_share_admission_and_recheck_when_documents_arrive() {
+    use crate::chat::{ChatReplica, ChatEvent, Message};
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use stickleback::{PlaceWriterCheck, PlaceWriterStatus, Writer};
+    let keys = founding_keyring().to_bytes().unwrap();
+    let named = [0x21; 32];
+    let machine = personae::Ed25519Keypair::from_seed([0x22; 32]);
+    let author = machine.public_key().to_bytes();
+    let writer = Writer::elsewhere(author, named, move |bytes| Ok(machine.sign(bytes).to_bytes()));
+    let place = [0x43; 32];
+    let devices = |state: Arc<AtomicU8>| {
+        let check = PlaceWriterCheck::new(move |scope, person, key, _| {
+            assert_eq!((scope, person, key), (place, named, author));
+            match state.load(Ordering::Relaxed) {
+                0 => PlaceWriterStatus::AwaitingDocuments,
+                1 => PlaceWriterStatus::Accepted,
+                _ => PlaceWriterStatus::Refused,
+            }
+        });
+        let graph = EncryptedReplica::for_listed(
+            MemoryBackend::new(), CONTAINER, writer.clone(), GroupKeys::from_bytes(&keys).unwrap(),
+            place, check.clone(),
+        ).unwrap();
+        let chat = ChatReplica::for_listed(
+            MemoryBackend::new(), [0x54; 32], writer.clone(), GroupKeys::from_bytes(&keys).unwrap(),
+            place, check,
+        ).unwrap();
+        (graph, chat)
+    };
+    let state = Arc::new(AtomicU8::new(0));
+    let (mut graph, mut chat) = devices(Arc::new(AtomicU8::new(1)));
+    let (other_graph, other_chat) = devices(state.clone());
+    let message = |time| ChatEvent::Message(Message {
+        channel: "general".into(), body: "hello".into(), sent_at_ms: time, reply_to: None,
+    });
+    let edit = graph.edit(insert("one")).await.unwrap();
+    let said = chat.author(message(100)).await.unwrap();
+    assert!(!other_graph.accept(&edit).await.unwrap());
+    assert!(!other_chat.accept(&said).await.unwrap());
+    assert!(node_ids(&other_graph.projection().await.unwrap()).is_empty());
+    assert!(other_chat.projection().await.unwrap().messages.is_empty());
+    state.store(1, Ordering::Relaxed);
+    assert_eq!(other_graph.readmit_parked().await.unwrap().admitted, 1);
+    assert_eq!(other_chat.readmit_parked().await.unwrap().admitted, 1);
+    assert_eq!(node_ids(&other_graph.projection().await.unwrap()), vec!["one"]);
+    assert_eq!(other_chat.projection().await.unwrap().messages[0].author, named);
+    let forged = graph.edit(insert("two")).await.unwrap();
+    let mut tampered = forged.clone();
+    tampered.header.extensions.persona = None;
+    assert!(other_graph.accept(&tampered).await.is_err());
+    state.store(2, Ordering::Relaxed);
+    assert!(other_graph.accept(&forged).await.is_err());
+    assert!(other_chat.accept(&chat.author(message(1)).await.unwrap()).await.is_err());
+}
+
+#[tokio::test]
 async fn encrypted_members_converge_on_the_plaintext_projection() {
     let keys = founding_keyring().to_bytes().unwrap();
     let (alice_seed, bob_seed) = ([0x61; 32], [0x62; 32]);
@@ -261,6 +317,7 @@ fn signed_graph_envelope(
         .build(
             &SigningKey::from_bytes(&[0xd4; 32]),
             EncryptedCommonsExt {
+                persona: None,
                 encryption: GraphEncryption::GroupData,
                 container,
                 parents: Vec::new(),
@@ -478,6 +535,7 @@ async fn plaintext_and_encrypted_records_refuse_each_other() {
         .build(
             &SigningKey::from_bytes(&[0x62; 32]),
             EncryptedCommonsExt {
+                persona: None,
                 encryption: GraphEncryption::GroupData,
                 container: CONTAINER,
                 parents: Vec::new(),

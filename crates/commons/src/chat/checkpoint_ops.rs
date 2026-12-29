@@ -29,6 +29,7 @@ impl<B: Backend + Clone> ChatReplica<B> {
                 .seq_num(seq_num)
                 .backlink(backlink.map(Hash::from)),
             ChatExt {
+                persona: self.signer.persona(),
                 space_id: self.space_id,
                 class: ChatClass::Checkpoint,
                 parents: checkpoint.causal_frontier.clone(),

@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use muniment::{Backend, StoreError, WriteOp};
 use p2panda_core::cbor::{decode_cbor, encode_cbor};
 use p2panda_core::operation::validate_operation;
-use p2panda_core::{Extensions, Operation};
+use p2panda_core::{Extensions, Header, Operation};
 use stickleback::{
     CausalEntry, CausalError, DropRecord, MunimentStore, causal_projection,
     decode_operation_record, lane_id, operation_record,
@@ -40,6 +40,7 @@ pub struct ReadmitReport {
 }
 
 pub(crate) struct ParkedHeader {
+    pub waiting_for_writer: bool,
     pub parents: Vec<[u8; 32]>,
     pub epoch_held: bool,
 }
@@ -51,6 +52,7 @@ pub(crate) enum Readmitted {
 }
 
 struct Slot {
+    since: Option<u64>,
     key: String,
     arrival: u64,
     author: String,
@@ -65,10 +67,16 @@ impl Slot {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct Parking {
     prefix: String,
     pub limits: ParkingLimits,
+    listed: Option<([u8; 32], stickleback::PlaceWriterCheck)>,
+}
+
+fn now() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
 }
 
 impl Parking {
@@ -76,6 +84,34 @@ impl Parking {
         Self {
             prefix: format!("{}/parking/", lane_id(lane, space)),
             limits: ParkingLimits::default(),
+            listed: None,
+        }
+    }
+
+    pub(crate) fn listed(mut self, place: [u8; 32], check: stickleback::PlaceWriterCheck) -> Self {
+        self.listed = Some((place, check));
+        self
+    }
+
+    /// Authenticate the public header even when the epoch has not arrived.
+    /// Only missing documents wait. Neither a revoked key nor a claimed
+    /// persona without a directory is a legacy self-signed writer.
+    pub(crate) fn known<E: Extensions + PartialEq>(
+        &self, op: &Operation<E>, persona: Option<[u8; 32]>,
+    ) -> Result<bool, stickleback::ProcessError> {
+        use stickleback::Reject;
+        let signed = Header::<E>::decode(&op.header.encode())
+            .map_err(|e| Reject::new("commons-header", e.to_string()))?;
+        if signed.extensions != op.header.extensions || signed.hash() != op.hash {
+            return Err(Reject::new("commons-header", "unsigned change to Commons metadata").into());
+        }
+        let Some(named) = persona else { return Ok(true) };
+        let (place, check) = self.listed.as_ref().ok_or_else(||
+            Reject::new("commons-no-directory", "no machine directory for a named writer"))?;
+        match check.verify(*place, named, *signed.verifying_key.as_bytes(), *op.hash.as_bytes()) {
+            Ok(()) => Ok(true),
+            Err(reason) if reason.code == "group-key-awaiting-documents" => Ok(false),
+            Err(reason) => Err(reason.into()),
         }
     }
 
@@ -89,11 +125,16 @@ impl Parking {
 
     fn parse(&self, key: String) -> Option<Slot> {
         let parts: Vec<&str> = key.strip_prefix(&self.records())?.split('/').collect();
-        let [arrival, author, log_id, seq_num, bytes] = parts[..] else {
+        let [arrival, author, log_id, seq_num, bytes, ref tail @ ..] = parts[..] else {
             return None;
         };
         let hex = |part: &str| u64::from_str_radix(part, 16).ok();
         let slot = Slot {
+            since: match tail {
+                [] => None,
+                [when] => Some(hex(when)?),
+                _ => return None,
+            },
             arrival: hex(arrival)?,
             author: author.to_owned(),
             log_id: hex(log_id)?,
@@ -233,8 +274,8 @@ impl Parking {
         let arrival = slots.last().map_or(0, |slot| slot.arrival + 1);
         writes.push(WriteOp::Put {
             key: format!(
-                "{}{arrival:016x}/{author}/{log_id:x}/{seq_num:08x}/{size:x}",
-                self.records()
+                "{}{arrival:016x}/{author}/{log_id:x}/{seq_num:08x}/{size:x}/{:x}",
+                self.records(), now()
             ),
             value,
         });
@@ -261,6 +302,12 @@ impl Parking {
             let fresh = seen.insert((slot.author.clone(), slot.log_id, slot.seq_num));
             let operation = self.load::<B, E>(backend, &slot).await?;
             match operation.and_then(|operation| Some((header(&operation)?, operation))) {
+                Some((header, _)) if header.waiting_for_writer
+                    && slot.since.is_some_and(|then| now().saturating_sub(then) >= 30 * 24 * 60 * 60) =>
+                {
+                    report.refused += 1;
+                    backend.delete(&slot.key).await?;
+                }
                 Some((header, operation)) if fresh => parked.push((slot, header, operation)),
                 Some(_) => backend.delete(&slot.key).await?,
                 None => {
@@ -299,7 +346,7 @@ impl Parking {
                     .map(|entry| entry.header.seq_num);
                 let predecessor_missing =
                     seq_num > 0 && latest.is_none_or(|latest| latest.saturating_add(1) < seq_num);
-                if !header.epoch_held || predecessor_missing {
+                if !header.epoch_held || header.waiting_for_writer || predecessor_missing {
                     report.still_parked += 1;
                     continue;
                 }

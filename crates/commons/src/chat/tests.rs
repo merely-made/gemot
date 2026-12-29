@@ -106,6 +106,7 @@ fn linked_checkpoint_operation(
         .build(
             &signing_key,
             ChatExt {
+                persona: None,
                 space_id: replica.space_id,
                 class: ChatClass::Checkpoint,
                 parents: checkpoint.causal_frontier.clone(),
@@ -142,6 +143,7 @@ fn event_operation(
         .build(
             &signing_key,
             ChatExt {
+                persona: None,
                 space_id: replica.space_id,
                 class: event.class(),
                 parents,
@@ -177,6 +179,7 @@ fn bound_event_operation(
         .build(
             &signing_key,
             ChatExt {
+                persona: None,
                 space_id: replica.space_id,
                 class: record.payload.class(),
                 parents: Vec::new(),
@@ -332,6 +335,7 @@ fn signed_envelope(
         .build(
             &SigningKey::from_bytes(&signing_seed),
             ChatExt {
+                persona: None,
                 space_id,
                 class: ChatClass::Message,
                 parents: Vec::new(),

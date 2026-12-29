@@ -44,6 +44,7 @@ pub struct CommonsExt {
 
 trait GraphHeader: Extensions {
     fn container(&self) -> [u8; 32];
+    fn listed_persona(&self) -> Option<[u8; 32]> { None }
 }
 
 impl GraphHeader for CommonsExt {
@@ -157,6 +158,14 @@ fn stable_subject<E: GraphHeader>(
     operation: &Operation<E>,
     record: &CommonsRecord,
 ) -> Result<[u8; 32], Reject> {
+    // Only the encrypted replica has a named header. Its admission and
+    // re-admission both check the signature and current place directory.
+    if let Some(persona) = operation.header.extensions.listed_persona() {
+        if record.writer_attestation.is_some() {
+            return Err(Reject::new("commons-author", "conflicting author proofs"));
+        }
+        return Ok(persona);
+    }
     stable_writer_subject(
         *operation.header.verifying_key.as_bytes(),
         record.writer_attestation.as_ref(),
