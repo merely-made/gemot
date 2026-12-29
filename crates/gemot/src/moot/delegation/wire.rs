@@ -10,6 +10,8 @@ use super::MootDelegationEvent;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MootDelegationExt {
     pub moot_id: [u8; 32],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -54,13 +56,24 @@ pub fn to_operation_by(
     seq_num: u32,
     backlink: Option<[u8; 32]>,
 ) -> Result<Operation<MootDelegationExt>, SigningRefusal> {
+    to_operation_for(key, moot_id, event, seq_num, backlink, None)
+}
+
+pub(super) fn to_operation_for(
+    key: &dyn WriterKey,
+    moot_id: [u8; 32],
+    event: &MootDelegationEvent,
+    seq_num: u32,
+    backlink: Option<[u8; 32]>,
+    persona: Option<[u8; 32]>,
+) -> Result<Operation<MootDelegationExt>, SigningRefusal> {
     let bytes = encode_cbor(event).expect("delegation statements always CBOR-encode");
     let body = Body::from_bytes(&bytes);
     let builder = Header::builder()
         .body(&bytes)
         .seq_num(seq_num)
         .backlink(backlink.map(Hash::from));
-    let header = header_by(key, builder, MootDelegationExt { moot_id })?;
+    let header = header_by(key, builder, MootDelegationExt { moot_id, persona })?;
     let hash = header.hash();
     Ok(Operation {
         hash,

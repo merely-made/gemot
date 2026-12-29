@@ -89,6 +89,10 @@ impl MootDelegationEvent {
 pub struct MootDelegations {
     certificates: BTreeMap<DelegationId, SignedDelegationCertificate>,
     revoked: BTreeSet<DelegationId>,
+    // Keep the signed issuer intact. Only an admitted, signed place header
+    // supplies a different holder of the parent grant.
+    holders: BTreeMap<DelegationId, [u8; 32]>,
+    departed: BTreeSet<DelegationId>,
 }
 
 impl MootDelegations {
@@ -117,7 +121,7 @@ impl MootDelegations {
                 MootDelegationProjection {
                     certificate: *id,
                     parent: certificate.parent,
-                    issuer: certificate.issuer,
+                    issuer: self.holders.get(id).copied().unwrap_or(certificate.issuer),
                     subject: certificate.subject,
                     path_prefix: certificate.scope.path_prefix.clone(),
                     actions: certificate.scope.actions.clone(),
@@ -164,10 +168,22 @@ impl MootDelegations {
         rules: &ConstitutionRules,
         signed: SignedDelegationCertificate,
     ) -> Result<bool, MootDelegationError> {
+        self.accept_from(moot_id, rules, signed, None, false)
+    }
+
+    fn accept_from(
+        &mut self,
+        moot_id: [u8; 32],
+        rules: &ConstitutionRules,
+        signed: SignedDelegationCertificate,
+        holder: Option<[u8; 32]>,
+        departed: bool,
+    ) -> Result<bool, MootDelegationError> {
         signed
             .check()
             .map_err(MootDelegationError::InvalidSignature)?;
         let certificate = &signed.certificate;
+        let effective = effective_issuer(certificate, holder);
         if !is_moot_scope(&certificate.scope, moot_id) {
             return Err(MootDelegationError::WrongMoot);
         }
@@ -177,7 +193,7 @@ impl MootDelegations {
                     .capability_grants
                     .get(&root_id)
                     .ok_or(MootDelegationError::UnknownRoot)?;
-                if !attenuates_root(certificate, root, moot_id) {
+                if !attenuates_root(&effective, root, moot_id) {
                     return Err(MootDelegationError::Escalation);
                 }
             }
@@ -189,7 +205,7 @@ impl MootDelegations {
                 if !self.chain_is_live(parent_id, rules, moot_id) {
                     return Err(MootDelegationError::InactiveParent);
                 }
-                if !certificate.attenuates(&parent.certificate) {
+                if !effective.attenuates(&parent.certificate) {
                     return Err(MootDelegationError::Escalation);
                 }
             }
@@ -197,9 +213,15 @@ impl MootDelegations {
 
         let id = certificate.id();
         match self.certificates.get(&id) {
-            Some(existing) if existing == &signed => Ok(false),
+            Some(existing) if existing == &signed && self.holders.get(&id) == holder.as_ref() => Ok(false),
             Some(_) => Err(MootDelegationError::IdentifierCollision),
             None => {
+                if let Some(holder) = holder {
+                    self.holders.insert(id, holder);
+                }
+                if departed {
+                    self.departed.insert(id);
+                }
                 self.certificates.insert(id, signed);
                 Ok(true)
             }
@@ -210,6 +232,14 @@ impl MootDelegations {
         &mut self,
         signed: SignedDelegationRevocation,
     ) -> Result<bool, MootDelegationError> {
+        self.revoke_from(signed, None)
+    }
+
+    fn revoke_from(
+        &mut self,
+        signed: SignedDelegationRevocation,
+        holder: Option<[u8; 32]>,
+    ) -> Result<bool, MootDelegationError> {
         signed
             .check()
             .map_err(MootDelegationError::InvalidSignature)?;
@@ -217,7 +247,9 @@ impl MootDelegations {
             .certificates
             .get(&signed.revocation.certificate)
             .ok_or(MootDelegationError::UnknownCertificate)?;
-        if target.certificate.issuer != signed.revocation.issuer
+        let issuer = self.holders.get(&signed.revocation.certificate)
+            .copied().unwrap_or(target.certificate.issuer);
+        if issuer != holder.unwrap_or(signed.revocation.issuer)
             || target.certificate.scope != signed.revocation.scope
         {
             return Err(MootDelegationError::WrongRevoker);
@@ -247,23 +279,24 @@ impl MootDelegations {
         rules: &ConstitutionRules,
         moot_id: [u8; 32],
     ) -> bool {
-        if self.revoked.contains(&id) {
+        if self.revoked.contains(&id) || self.departed.contains(&id) {
             return false;
         }
         let Some(signed) = self.certificates.get(&id) else {
             return false;
         };
+        let effective = effective_issuer(&signed.certificate, self.holders.get(&id).copied());
         match signed.certificate.parent {
             DelegationParent::Root(root_id) => rules
                 .capability_grants
                 .get(&root_id)
-                .is_some_and(|root| attenuates_root(&signed.certificate, root, moot_id)),
+                .is_some_and(|root| attenuates_root(&effective, root, moot_id)),
             DelegationParent::Certificate(parent) => {
                 self.chain_is_live(parent, rules, moot_id)
                     && self
                         .certificates
                         .get(&parent)
-                        .is_some_and(|parent| signed.certificate.attenuates(&parent.certificate))
+                        .is_some_and(|parent| effective.attenuates(&parent.certificate))
             }
         }
     }
@@ -298,6 +331,16 @@ fn root_scope(root: &CapabilityGrant, moot_id: [u8; 32]) -> CapabilityScope {
         path_prefix: root.path_prefix.clone(),
         actions: [MOOT_ACT_ACTION.to_string()].into_iter().collect(),
     }
+}
+
+// For comparing the permission to its parent only. Signatures, identifiers and
+// child references always use the original certificate, including its issuer.
+fn effective_issuer(certificate: &DelegationCertificate, holder: Option<[u8; 32]>) -> DelegationCertificate {
+    let mut effective = certificate.clone();
+    if let Some(holder) = holder {
+        effective.issuer = holder;
+    }
+    effective
 }
 
 fn attenuates_root(

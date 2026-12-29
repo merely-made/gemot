@@ -9,7 +9,9 @@ use stickleback::{
     Reject, SigningRefusal, StoreTarget, WriterKey, decode_operation_record, operation_record,
 };
 
-use super::wire::{MootDelegationExt, from_operation, to_operation_by, verify};
+use super::wire::{MootDelegationExt, from_operation, to_operation_for, verify};
+use crate::moot::directory::{DirectoryError, PlaceDirectory, PlaceWriters, Unlisted};
+mod listed;
 use super::{
     ConstitutionRules, MootDelegationError, MootDelegationEvent, MootDelegations, is_moot_scope,
 };
@@ -18,6 +20,10 @@ const LOG_ID: u64 = 0;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MootDelegationStoreError {
+    #[error(transparent)]
+    Directory(#[from] DirectoryError),
+    #[error(transparent)]
+    Unlisted(#[from] Unlisted),
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
@@ -34,9 +40,9 @@ pub enum MootDelegationStoreError {
     Signing(#[from] SigningRefusal),
 }
 
-#[derive(Clone, Copy)]
 struct DelegationPolicy {
     moot_id: [u8; 32],
+    writers: Option<PlaceWriters>,
 }
 
 impl OperationPolicy<MootDelegationExt> for DelegationPolicy {
@@ -82,6 +88,13 @@ impl OperationPolicy<MootDelegationExt> for DelegationPolicy {
                 "outer operation author differs from inner signer proof",
             ));
         }
+        if let Some(persona) = operation.header.extensions.persona {
+            let author = *operation.header.verifying_key.as_bytes();
+            listed::check(self.writers.as_ref(), persona, author, &event).map_err(|reason| {
+                let code = if reason == Unlisted::Pending { listed::WAIT } else { "delegation-unlisted" };
+                Reject::new(code, reason.to_string())
+            })?;
+        }
         Ok(Admission::keep(StoreTarget::new(
             Topic::from(self.moot_id),
             LOG_ID,
@@ -92,6 +105,7 @@ impl OperationPolicy<MootDelegationExt> for DelegationPolicy {
 #[derive(Clone)]
 pub struct MootDelegationStore<B> {
     moot_id: [u8; 32],
+    directory: Option<PlaceDirectory<B>>,
     store: MunimentStore<B, MootDelegationExt>,
 }
 
@@ -101,6 +115,7 @@ impl MootDelegationStore<MemoryBackend> {
     pub fn in_memory(moot_id: [u8; 32]) -> Self {
         Self {
             moot_id,
+            directory: None,
             store: MunimentStore::new(MemoryBackend::new()),
         }
     }
@@ -113,6 +128,7 @@ impl MootDelegationStore<RedbBackend> {
     ) -> Result<Self, MootDelegationStoreError> {
         Ok(Self {
             moot_id,
+            directory: None,
             store: MunimentStore::new(RedbBackend::open(path)?),
         })
     }
@@ -130,13 +146,13 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         if self.store.has_operation(&operation.hash).await? {
             return Ok(false);
         }
-        let processor = OperationProcessor::new(
-            self.store.clone(),
-            DelegationPolicy {
-                moot_id: self.moot_id,
-            },
-        );
-        Ok(processor.process(operation).await?.inserted())
+        match self.processor().await?.process(operation).await {
+            Err(ProcessError::Rejected(reason)) if reason.code == listed::WAIT => {
+                self.hold(operation).await?;
+                Ok(false)
+            }
+            result => Ok(result?.inserted()),
+        }
     }
 
     pub async fn author_issue(
@@ -146,8 +162,8 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         signed: insigne::delegation::SignedDelegationCertificate,
     ) -> Result<Operation<MootDelegationExt>, MootDelegationStoreError> {
         let event = MootDelegationEvent::Issued(signed);
-        self.preflight(keypair, rules, &event).await?;
-        self.author_event(keypair, &event).await
+        self.preflight(keypair, rules, &event, None).await?;
+        self.author_event(keypair, &event, None).await
     }
 
     pub async fn author_revoke(
@@ -157,34 +173,29 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         signed: insigne::delegation::SignedDelegationRevocation,
     ) -> Result<Operation<MootDelegationExt>, MootDelegationStoreError> {
         let event = MootDelegationEvent::Revoked(signed);
-        self.preflight(keypair, rules, &event).await?;
-        self.author_event(keypair, &event).await
+        self.preflight(keypair, rules, &event, None).await?;
+        self.author_event(keypair, &event, None).await
     }
 
     pub async fn delegations(
         &self,
         rules: &ConstitutionRules,
     ) -> Result<MootDelegations, MootDelegationStoreError> {
-        let mut pending: Vec<MootDelegationEvent> = self
-            .operations()
-            .await?
-            .iter()
-            .filter_map(|operation| from_operation(operation).ok())
-            .collect();
+        let mut pending = self.checked_events().await?;
         let mut state = MootDelegations::new();
         loop {
             let mut progressed = false;
             let mut next = Vec::new();
-            for event in pending {
+            for (event, holder, departed) in pending {
                 let result = match event.clone() {
                     MootDelegationEvent::Issued(signed) => {
-                        state.accept_certificate(self.moot_id, rules, signed)
+                        state.accept_from(self.moot_id, rules, signed, holder, departed)
                     }
-                    MootDelegationEvent::Revoked(signed) => state.accept_revocation(signed),
+                    MootDelegationEvent::Revoked(signed) => state.revoke_from(signed, holder),
                 };
                 match result {
                     Ok(_) => progressed = true,
-                    Err(_) => next.push(event),
+                    Err(_) => next.push((event, holder, departed)),
                 }
             }
             if !progressed || next.is_empty() {
@@ -200,6 +211,7 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         keypair: &dyn WriterKey,
         rules: &ConstitutionRules,
         event: &MootDelegationEvent,
+        holder: Option<[u8; 32]>,
     ) -> Result<(), MootDelegationStoreError> {
         if event.signer() != Some(keypair.public_key()) {
             return Err(MootDelegationStoreError::WrongAuthor);
@@ -207,10 +219,10 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         let mut state = self.delegations(rules).await?;
         match event.clone() {
             MootDelegationEvent::Issued(signed) => {
-                state.accept_certificate(self.moot_id, rules, signed)?;
+                state.accept_from(self.moot_id, rules, signed, holder, false)?;
             }
             MootDelegationEvent::Revoked(signed) => {
-                state.accept_revocation(signed)?;
+                state.revoke_from(signed, holder)?;
             }
         }
         Ok(())
@@ -220,6 +232,7 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
         &self,
         keypair: &dyn WriterKey,
         event: &MootDelegationEvent,
+        holder: Option<[u8; 32]>,
     ) -> Result<Operation<MootDelegationExt>, MootDelegationStoreError> {
         let author = VerifyingKey::from_bytes(&keypair.public_key())
             .map_err(|_| SigningRefusal::InvalidWriter)?;
@@ -227,8 +240,10 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
             Some(previous) => (previous.header.seq_num + 1, Some(*previous.hash.as_bytes())),
             None => (0, None),
         };
-        let operation = to_operation_by(keypair, self.moot_id, event, seq_num, backlink)?;
-        self.accept(&operation).await?;
+        let operation = to_operation_for(keypair, self.moot_id, event, seq_num, backlink, holder)?;
+        if !self.accept(&operation).await? {
+            return Err(MootDelegationStoreError::WrongAuthor);
+        }
         Ok(operation)
     }
 
@@ -242,6 +257,7 @@ impl<B: Backend + Clone> MootDelegationStore<B> {
     pub async fn operations(
         &self,
     ) -> Result<Vec<Operation<MootDelegationExt>>, MootDelegationStoreError> {
+        self.reconsider().await?;
         let logs: BTreeMap<VerifyingKey, Vec<u64>> =
             self.store.resolve(&Topic::from(self.moot_id)).await?;
         let mut operations = Vec::new();

@@ -335,7 +335,7 @@ impl Moot<MemoryBackend> {
             standing: StandingStore::in_memory(),
             tulpa: TulpaStore::in_memory(),
             flora: FloraStore::in_memory(),
-            delegations: MootDelegationStore::in_memory(moot_id.0),
+            delegations: MootDelegationStore::in_memory(moot_id.0).with_directory(directory.clone()),
             membership: MootGroupStore::in_memory(moot_id.0).with_directory(directory),
             retention,
         }
@@ -367,7 +367,7 @@ impl Moot<RedbBackend> {
             delegations: super::delegation::MootDelegationFileStore::open(
                 directory.as_ref().join("delegations.redb"),
                 moot_id.0,
-            )?,
+            )?.with_directory(machines.clone()),
             membership: super::group::store::MootGroupFileStore::open(
                 directory.as_ref().join("membership.redb"),
                 moot_id.0,
@@ -404,7 +404,7 @@ impl Moot<RedbBackend> {
             delegations: super::delegation::MootDelegationFileStore::open(
                 directory.as_ref().join("delegations.redb"),
                 moot_id.0,
-            )?,
+            )?.with_directory(machines.clone()),
             membership: super::group::store::MootGroupFileStore::open(
                 directory.as_ref().join("membership.redb"),
                 moot_id.0,

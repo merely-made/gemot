@@ -98,6 +98,58 @@ async fn a_different_place_machine_or_person_cannot_present_these_documents() {
 }
 
 #[tokio::test]
+async fn a_delegation_waits_for_its_issuer_and_loses_authority_on_removal() {
+    use crate::moot::constitution::{CapabilityGrant, ConstitutionRules};
+    use crate::moot::delegation::{
+        MOOT_ACT_ACTION, MOOT_DELEGATION_DOMAIN, MootDelegationEvent, MootDelegationStore,
+    };
+    use insigne::delegation::{CapabilityScope, DelegationCertificate, DelegationParent, DelegationRevocation};
+
+    let source = PlaceDirectory::in_memory(PLACE);
+    let target = PlaceDirectory::in_memory(PLACE);
+    let out = MootDelegationStore::in_memory(PLACE).with_directory(source.clone());
+    let incoming = MootDelegationStore::in_memory(PLACE).with_directory(target.clone());
+    let (b, list, device) = docs(B, true, PLACE);
+    let present = source.present(&b, list, device).await.unwrap().unwrap();
+    let mut rules = ConstitutionRules::founder_only(public(1));
+    rules.grant(CapabilityGrant {
+        id: [7; 32], subject: public(1), path_prefix: "moot/fauna".into(),
+        not_before_ms: 1, expires_at_ms: None, delegation_depth: 2,
+    });
+    let scope = CapabilityScope {
+        domain: MOOT_DELEGATION_DOMAIN.into(), resource: PLACE.to_vec(),
+        path_prefix: "moot/fauna".into(), actions: [MOOT_ACT_ACTION.into()].into(),
+    };
+    let grant = |subject| DelegationCertificate::new(
+        DelegationParent::Root([7; 32]), b.public_key(), subject, scope.clone(),
+        2, 3, None, 0, [17; 32],
+    );
+    let issue = |subject| MootDelegationEvent::issue_as(&b, grant(subject)).unwrap();
+    assert!(out.author_listed(public(9), &b, &rules, issue(public(8))).await.is_err());
+    let first = out.author_listed(public(1), &b, &rules, issue(public(8))).await.unwrap();
+    assert!(!incoming.accept(&first).await.unwrap());
+    assert!(incoming.operations().await.unwrap().is_empty());
+    target.accept(&present).await.unwrap();
+    let active = incoming.delegations(&rules).await.unwrap();
+    assert!(active.covers(PLACE, &rules, public(8), "moot/fauna", 5));
+    assert_eq!(active.projections(PLACE, &rules, 5)[0].issuer, public(1));
+    let (a, list, device) = docs(A, false, PLACE);
+    target.present(&a, list, device).await.unwrap();
+    let state = incoming.delegations(&rules).await.unwrap();
+    assert_eq!(state.certificate_count(), 1);
+    assert!(!state.covers(PLACE, &rules, public(8), "moot/fauna", 5));
+    let late = out.author_listed(public(1), &b, &rules, issue(public(9))).await.unwrap();
+    assert!(incoming.accept(&late).await.is_err());
+    let revoke = DelegationRevocation::new(
+        grant(public(8)).id(), a.public_key(), scope.clone(), 6, [18; 32],
+    );
+    let event = MootDelegationEvent::revoke_as(&a, revoke).unwrap();
+    incoming.author_listed(public(1), &a, &rules, event).await.unwrap();
+    let state = incoming.delegations(&rules).await.unwrap();
+    assert!(state.projections(PLACE, &rules, 7)[0].directly_revoked);
+}
+
+#[tokio::test]
 async fn membership_waits_for_the_writer_and_keeps_only_prior_changes_on_removal() {
     use crate::moot::{MootAccessLevel, MootMember, MootMembershipAction};
     use crate::moot::group::store::MootGroupStore;
