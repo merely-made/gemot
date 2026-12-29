@@ -36,6 +36,38 @@ fn docs(tag: &str, both: bool, place: [u8; 32]) -> (Writer, String, String) {
 }
 
 #[tokio::test]
+async fn private_delivery_is_only_for_the_second_listed_seat_and_stops_at_removal() {
+    let directory = PlaceDirectory::in_memory(PLACE);
+    let (a, list, device) = docs(A, true, PLACE);
+    let (_, offer_a) = prepare_seat(PLACE, &a, list, device).await.unwrap();
+    let (sender, _) = directory.take_offer(&offer_a).await.unwrap();
+    let (b, list, device) = docs(B, true, PLACE);
+    let (_, inbox, offer_b) = prepare_with_delivery(PLACE, &b, list.clone(), device.clone()).await.unwrap();
+    let (_, other, wrong_offer) = prepare_with_delivery(PLACE, &b, list, device).await.unwrap();
+    directory.take_offer(&offer_b).await.unwrap();
+    let current = directory.snapshot().await.unwrap();
+    let clear = b"the original private document permission";
+    let bytes = private_delivery(&current, &a, &offer_b, clear).unwrap();
+    assert!(!bytes.windows(clear.len()).any(|window| window == clear));
+    assert!(private_delivery(&current, &b, &offer_b, clear).is_err());
+    assert!(private_delivery(&current, &b, &offer_a, clear).is_err());
+    assert!(open_delivery(&current, &sender, &wrong_offer, other, &bytes).is_err());
+    let receive = |writers, message: &[u8]| {
+        let local = stickleback::GroupSession::from_bytes(&inbox.to_bytes().unwrap()).unwrap();
+        open_delivery(writers, &sender, &offer_b, local, message)
+    };
+    assert_eq!(receive(&current, &bytes).unwrap(), clear);
+    let mut damaged = bytes.clone();
+    *damaged.last_mut().unwrap() ^= 1;
+    assert!(receive(&current, &damaged).is_err());
+    let (_, list, device) = docs(A, false, PLACE);
+    directory.present(&a, list, device).await.unwrap();
+    let removed = directory.snapshot().await.unwrap();
+    assert!(private_delivery(&removed, &a, &offer_b, clear).is_err());
+    assert!(receive(&removed, &bytes).is_err());
+}
+
+#[tokio::test]
 async fn an_offer_binds_its_own_seat_and_cannot_override_a_newer_removal() {
     let home = PlaceDirectory::in_memory(PLACE);
     let (a, list, device) = docs(A, true, PLACE);

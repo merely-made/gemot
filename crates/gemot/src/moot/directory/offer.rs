@@ -2,6 +2,7 @@
 //! before it has a connection on the place's directory lane. Send the same
 //! presentation the inviter can put in the directory, not a second key list.
 use super::*;
+pub(super) mod private;
 use stickleback::{
     DropRecord, GroupPrekeyBundle, GroupSession, GroupSessionId, decode_operation_record,
     operation_record,
@@ -13,6 +14,8 @@ struct Offer {
     version: u16,
     prekey: GroupPrekeyBundle,
     presentation: DropRecord,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delivery: Option<GroupPrekeyBundle>,
 }
 
 /// The session stays on this machine. Only the second value leaves it.
@@ -33,6 +36,7 @@ pub async fn prepare_seat(
         version: 1,
         prekey,
         presentation: operation_record(&presentation, true),
+        delivery: None,
     })
     .map_err(invalid)?;
     Ok((session, bytes))
@@ -43,7 +47,7 @@ fn unpack(bytes: &[u8]) -> Result<Offer, DirectoryError> {
         return Err(invalid("oversize place key offer"));
     }
     let offer: Offer = decode_cbor_strict(bytes).map_err(invalid)?;
-    if offer.version != 1 {
+    if !matches!((offer.version, &offer.delivery), (1, None) | (2, Some(_))) {
         return Err(invalid("unknown place key offer"));
     }
     Ok(offer)

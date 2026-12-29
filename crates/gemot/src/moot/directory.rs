@@ -17,6 +17,7 @@ const LOG: u64 = 0;
 const MAX_DOCUMENT: usize = 64 * 1024;
 pub(crate) mod waiting;
 mod offer;
+pub use offer::private::{open_delivery, prepare_with_delivery, private_delivery};
 pub use offer::{offered_prekey, prepare_seat};
 
 pub fn writer_label(moot: [u8; 32]) -> String {
