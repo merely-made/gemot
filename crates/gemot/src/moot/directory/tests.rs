@@ -71,8 +71,20 @@ async fn one_place_holds_both_machines_and_removal_survives_late_presentation() 
         assert_eq!(writers.author(public(1), machine.public_key()), Ok(public(1)));
     }
     assert_eq!(writers.author(public(7), b.public_key()), Err(Unlisted::WrongWriter));
+    let service = home.clone();
+    let current = service.live_snapshot().await.unwrap();
+    assert!(Arc::ptr_eq(&current, &home.live_snapshot().await.unwrap()));
+    let endpoint = current.endpoint(PLACE, public(23)).unwrap();
+    assert_eq!(endpoint.master(), &public(1));
+    assert_eq!(endpoint.key(Role::Author), Some(&b.public_key()));
+    assert_ne!(endpoint.key(Role::Author), Some(&a.public_key()));
+    assert!(writers.endpoint([8; 32], public(23)).is_err());
+    assert!(writers.endpoint(PLACE, b.public_key()).is_err());
     let (a, list, device) = docs(A, false, PLACE);
     let drop_b = home.present(&a, list, device).await.unwrap().unwrap();
+    let next = service.live_snapshot().await.unwrap();
+    assert!(!Arc::ptr_eq(&current, &next));
+    assert!(next.endpoint(PLACE, public(23)).is_err());
     assert_eq!(home.snapshot().await.unwrap().author(public(1), b.public_key()), Err(Unlisted::Removed));
     peer.accept(&one).await.unwrap();
     peer.accept(&drop_b).await.unwrap();
@@ -81,6 +93,9 @@ async fn one_place_holds_both_machines_and_removal_survives_late_presentation() 
     let writers = peer.snapshot().await.unwrap();
     assert_eq!(writers.author(public(1), b.public_key()), Err(Unlisted::Removed));
     assert_eq!(writers.author(public(1), a.public_key()), Ok(public(1)));
+    assert!(writers.endpoint(PLACE, public(23)).is_err());
+    let remaining = writers.endpoint(PLACE, public(22)).unwrap();
+    assert_eq!(remaining.key(Role::Author), Some(&a.public_key()));
 }
 
 #[tokio::test]

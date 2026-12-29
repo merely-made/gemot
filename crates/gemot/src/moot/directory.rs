@@ -1,6 +1,6 @@
 //! The signed machine directory shared by every lane of one place (machine joining D33).
 //! Presentation is not membership: the membership log still decides what a person can do.
-use std::{collections::{BTreeMap, BTreeSet}, path::Path};
+use std::{collections::{BTreeMap, BTreeSet}, path::Path, sync::{Arc, Mutex}};
 
 use insigne::document::{Role, device::DeviceDocument, directory::Directory, persona::PersonaDocument};
 use muniment::{Backend, MemoryBackend, RedbBackend, StoreError};
@@ -20,8 +20,7 @@ mod offer;
 pub use offer::{offered_prekey, prepare_seat};
 
 pub fn writer_label(moot: [u8; 32]) -> String {
-    let hex: String = moot.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("place-{hex}")
+    insigne::delegation::PlaceLink::label(moot)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,33 +115,67 @@ impl OperationPolicy<PresentationExt> for Policy {
     }
 }
 
+#[derive(Default)]
+struct LiveDirectory {
+    revision: u64,
+    current: Option<Arc<PlaceWriters>>,
+}
+
 #[derive(Clone)]
 pub struct PlaceDirectory<B> {
     moot: [u8; 32],
     store: MunimentStore<B, PresentationExt>,
+    live: Arc<Mutex<LiveDirectory>>,
 }
 
 impl PlaceDirectory<MemoryBackend> {
     pub fn in_memory(moot: [u8; 32]) -> Self {
-        Self { moot, store: MunimentStore::new(MemoryBackend::new()) }
+        Self { moot, store: MunimentStore::new(MemoryBackend::new()), live: Default::default() }
     }
 }
 
 impl PlaceDirectory<RedbBackend> {
     pub fn open(root: &Path, moot: [u8; 32]) -> Result<Self, DirectoryError> {
         let backend = RedbBackend::open(root.join("directory.redb"))?;
-        Ok(Self { moot, store: MunimentStore::new(backend) })
+        Ok(Self { moot, store: MunimentStore::new(backend), live: Default::default() })
     }
 }
 
 impl<B: Backend + Clone> PlaceDirectory<B> {
-    pub fn sync_store(&self) -> MunimentStore<B, PresentationExt> {
+    // For this module's sync/export readers only. All insertions go through accept.
+    pub(super) fn sync_store(&self) -> MunimentStore<B, PresentationExt> {
         self.store.clone()
     }
 
     pub async fn accept(&self, op: &Operation<PresentationExt>) -> Result<bool, DirectoryError> {
         let processor = OperationProcessor::new(self.store.clone(), Policy(self.moot));
-        Ok(processor.process(op).await?.inserted())
+        let added = processor.process(op).await?.inserted();
+        if added {
+            let mut live = self.live.lock().map_err(invalid)?;
+            live.revision = live.revision.wrapping_add(1);
+            live.current = None;
+        }
+        Ok(added)
+    }
+
+    /// Live sessions poll even when idle. Reuse checked documents only until
+    /// the next directory entry. Never publish a read raced by an insertion.
+    pub async fn live_snapshot(&self) -> Result<Arc<PlaceWriters>, DirectoryError> {
+        loop {
+            let revision = {
+                let live = self.live.lock().map_err(invalid)?;
+                if let Some(current) = &live.current {
+                    return Ok(Arc::clone(current));
+                }
+                live.revision
+            };
+            let checked = Arc::new(self.snapshot().await?);
+            let mut live = self.live.lock().map_err(invalid)?;
+            if live.revision == revision {
+                live.current = Some(Arc::clone(&checked));
+                return Ok(checked);
+            }
+        }
     }
 
     /// Add one signed entry only if this machine has something new to present.
@@ -227,6 +260,31 @@ pub enum Unlisted {
 impl PlaceWriters {
     pub fn for_place(&self, moot: [u8; 32]) -> bool {
         self.label == writer_label(moot)
+    }
+
+    /// Resolve a live connection from this place's current directory. A writer
+    /// and a carrier from two different devices of the same person do not pair.
+    /// This identifies the endpoint; it does not grant access to a document.
+    pub fn endpoint(
+        &self,
+        moot: [u8; 32],
+        carrier: [u8; 32],
+    ) -> Result<insigne::document::directory::Listed<'_>, Unlisted> {
+        if !self.for_place(moot) {
+            return Err(Unlisted::WrongWriter);
+        }
+        let peer = self.directory.carrier(&carrier).map_err(|_| Unlisted::WrongWriter)?;
+        if peer.label() != self.label || self.conflicts.contains(peer.master()) {
+            return Err(Unlisted::WrongWriter);
+        }
+        let writer = peer.key(Role::Author).ok_or(Unlisted::WrongWriter)?;
+        let signer = self.directory.author(writer).map_err(|_| Unlisted::WrongWriter)?;
+        if signer.persona() != peer.persona() || signer.tag() != peer.tag()
+            || signer.label() != self.label || signer.key(Role::Carrier) != Some(&carrier)
+        {
+            return Err(Unlisted::WrongWriter);
+        }
+        Ok(signer)
     }
 
     pub(super) fn proof(&self, persona: [u8; 32], signer: [u8; 32]) -> Option<&Presentation> {
