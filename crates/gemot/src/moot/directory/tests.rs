@@ -36,6 +36,28 @@ fn docs(tag: &str, both: bool, place: [u8; 32]) -> (Writer, String, String) {
 }
 
 #[tokio::test]
+async fn an_offer_binds_its_own_seat_and_cannot_override_a_newer_removal() {
+    let home = PlaceDirectory::in_memory(PLACE);
+    let (a, list, device) = docs(A, true, PLACE);
+    let (mut session, _) = prepare_seat(PLACE, &a, list.clone(), device.clone()).await.unwrap();
+    home.present(&a, list, device).await.unwrap();
+    let (b, list, device) = docs(B, true, PLACE);
+    let (_, bytes) = prepare_seat(PLACE, &b, list, device).await.unwrap();
+    let bare = offered_prekey(&bytes).unwrap();
+    assert!(home.take_offer(&bare.to_bytes().unwrap()).await.is_err());
+    assert!(PlaceDirectory::in_memory([7; 32]).take_offer(&bytes).await.is_err());
+    let (bundle, person) = home.take_offer(&bytes).await.unwrap();
+    assert_eq!(person, public(1));
+    assert!(home.take_offer(&bytes).await.is_ok());
+    home.snapshot().await.unwrap().register_seat(&mut session, &bundle).unwrap();
+    assert_eq!(session.recipients_for_root(person).len(), 2);
+    let (_, list, device) = docs(A, false, PLACE);
+    home.present(&a, list, device).await.unwrap();
+    assert!(home.take_offer(&bytes).await.is_err());
+    assert!(home.snapshot().await.unwrap().register_seat(&mut session, &bundle).is_err());
+}
+
+#[tokio::test]
 async fn one_place_holds_both_machines_and_removal_survives_late_presentation() {
     let home = PlaceDirectory::in_memory(PLACE);
     let peer = PlaceDirectory::in_memory(PLACE);
@@ -106,6 +128,97 @@ async fn membership_waits_for_the_writer_and_keeps_only_prior_changes_on_removal
     assert_eq!(incoming.snapshot().await.unwrap().members.len(), 1);
     incoming.author_listed(&a, add, None).await.unwrap();
     assert_eq!(incoming.snapshot().await.unwrap().members.len(), 2);
+}
+
+#[tokio::test]
+async fn records_and_workflow_wait_for_one_directory_and_reject_a_backdated_append() {
+    use crate::moot::{MootEvent, MootRoster, MootStore};
+    use crate::moot::workflow::{WorkflowEvent, WorkflowFact, namespace::NamespaceEvent};
+    use identity::InMemoryProvider;
+    let source = PlaceDirectory::in_memory(PLACE);
+    let target = PlaceDirectory::in_memory(PLACE);
+    let mut out = MootStore::in_memory().with_directory(source.clone());
+    let mut incoming = MootStore::in_memory().with_directory(target.clone());
+    let (machine, list, device) = docs(B, true, PLACE);
+    let present = source.present(&machine, list, device).await.unwrap().unwrap();
+    out.bind(machine.clone()).await.unwrap();
+    let person = InMemoryProvider::from_seed([1; 32]);
+    let event = MootEvent::Joined { name: "A writer".into(), at_ms: 40 };
+    let stranger = InMemoryProvider::from_seed([2; 32]);
+    assert!(out.author_for_identity(&stranger, PLACE, &event).await.is_err());
+    let first = out.author_for_identity(&person, PLACE, &event).await.unwrap();
+    let change = MootEvent::Workflow {
+        event: WorkflowEvent::Namespace(NamespaceEvent {
+            version: 1, binding: [19; 32], parents: Vec::new(), value: None, at_ms: 41,
+        }),
+    };
+    let second = out.author_for_identity(&person, PLACE, &change).await.unwrap();
+    assert_eq!(first.header.extensions.persona, Some(public(1)));
+    assert_eq!(first.header.verifying_key.as_bytes(), &machine.public_key());
+    assert!(MootStore::in_memory().accept(PLACE, &first).await.is_err());
+    assert!(MootRoster::fold(PLACE, [&first]).members.is_empty());
+    assert!(WorkflowFact::from_operation(&second).is_none());
+    assert!(!incoming.accept(PLACE, &second).await.unwrap());
+    assert!(!incoming.accept(PLACE, &first).await.unwrap());
+    assert!(incoming.ops(PLACE).await.unwrap().is_empty());
+    assert!(incoming.roster(PLACE).await.unwrap().workflow.is_empty());
+    target.accept(&present).await.unwrap();
+    let roster = incoming.roster(PLACE).await.unwrap();
+    assert!(roster.members.contains_key(&public(1)));
+    assert_eq!(roster.workflow.len(), 1);
+    let fact = &roster.workflow[0];
+    assert!(fact.verified_for(PLACE));
+    assert_eq!(fact.by, public(1));
+    let mut tampered = fact.clone();
+    tampered.by = public(2);
+    assert!(!tampered.authentic());
+    incoming.bind(machine.clone()).await.unwrap();
+    let (a, list, device) = docs(A, false, PLACE);
+    target.present(&a, list, device).await.unwrap();
+    let late = out.author_for_identity(&person, PLACE, &event).await.unwrap();
+    assert!(incoming.accept(PLACE, &late).await.is_err());
+    assert!(incoming.author_for_identity(&person, PLACE, &event).await.is_err());
+    assert_eq!(incoming.roster(PLACE).await.unwrap(), roster);
+}
+
+#[tokio::test]
+async fn a_catalogue_signature_needs_this_places_current_list() {
+    use crate::moot::{CollectionId, CollectionRef, CollectionVersion};
+    use crate::moot::workflow::discovery::{
+        CatalogueAdvertisement, CatalogueAudience, SignedCatalogueAdvertisement,
+    };
+    let place = PlaceDirectory::in_memory(PLACE);
+    let (b, list, device) = docs(B, true, PLACE);
+    place.present(&b, list, device).await.unwrap();
+    let before = place.snapshot().await.unwrap();
+    let version = CollectionVersion::new(
+        CollectionRef { moot_id: PLACE, collection_id: CollectionId([18; 32]) },
+        vec![[34; 32]],
+        &[],
+    );
+    let ad = CatalogueAdvertisement {
+        version: 2,
+        audience: Some(CatalogueAudience { members_of: PLACE }),
+        collection: version,
+        provider: public(1),
+        sequence: 2,
+        issued_at_ms: 1,
+        expires_at_ms: 200,
+        description: None,
+    };
+    let hint = SignedCatalogueAdvertisement::sign_listed(&b, &before, ad.clone()).unwrap();
+    let roundtrip = SignedCatalogueAdvertisement::decode(&hint.encode().unwrap()).unwrap();
+    assert!(roundtrip.verify(PLACE, 20, 200).is_err());
+    roundtrip.verify_in(&before, PLACE, 20, 200).unwrap();
+    let mut forged = roundtrip.clone();
+    forged.advertisement.sequence += 1;
+    assert!(forged.verify_in(&before, PLACE, 20, 200).is_err());
+    let (a, list, device) = docs(A, false, PLACE);
+    place.present(&a, list, device).await.unwrap();
+    let after = place.snapshot().await.unwrap();
+    assert!(roundtrip.verify_in(&after, PLACE, 20, 200).is_err());
+    assert!(SignedCatalogueAdvertisement::sign_listed(&b, &after, ad.clone()).is_err());
+    SignedCatalogueAdvertisement::sign_listed(&a, &after, ad).unwrap();
 }
 
 #[tokio::test]

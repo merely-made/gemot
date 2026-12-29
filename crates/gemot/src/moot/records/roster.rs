@@ -8,7 +8,7 @@ use servitor::{AuthorityProvider, Cap, Mode, Subject};
 
 use super::collection::CollectionFact;
 use super::retention::MootRosterSnapshot;
-use super::wire::{MootEvent, MootExt, from_operation, stable_author, verify};
+use super::wire::{MootEvent, MootExt, attributed, from_operation, verify};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Declaration {
@@ -108,6 +108,15 @@ impl MootRoster {
     where
         I: IntoIterator<Item = &'a Operation<MootExt>>,
     {
+        Self::fold_records(moot_id, snapshot, ops, None)
+    }
+
+    pub(super) fn fold_records<'a>(
+        moot_id: [u8; 32],
+        snapshot: &MootRosterSnapshot,
+        ops: impl IntoIterator<Item = &'a Operation<MootExt>>,
+        writers: Option<&super::super::directory::PlaceWriters>,
+    ) -> Self {
         let mut declarations: BTreeMap<[u8; 32], Declaration> = BTreeMap::new();
         let mut joins: BTreeMap<[u8; 32], (u64, [u8; 32], String)> = BTreeMap::new();
         let mut fauna: Vec<FaunaEntry> = Vec::new();
@@ -151,7 +160,10 @@ impl MootRoster {
             if id != moot_id {
                 continue;
             }
-            let Ok(author) = stable_author(op) else {
+            let proof = op.header.extensions.persona.and_then(|named| {
+                writers?.proof(named, *op.header.verifying_key.as_bytes())
+            });
+            let Ok(author) = attributed(op, proof) else {
                 continue;
             };
             let op_hash = *op.hash.as_bytes();
@@ -217,7 +229,7 @@ impl MootRoster {
                     });
                 }
                 MootEvent::Workflow { .. } => {
-                    if let Some(fact) = super::super::workflow::WorkflowFact::from_operation(op) {
+                    if let Some(fact) = super::super::workflow::WorkflowFact::from_record(op, writers) {
                         workflow.insert(op_hash, fact);
                     }
                 }

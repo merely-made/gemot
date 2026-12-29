@@ -1,6 +1,6 @@
-use super::namespace::CollectionTarget;
 use super::{RecordId, canonical_ids, hex, text};
-use crate::moot::{CollectionVersion, Moot, MootError};
+use crate::moot::{CollectionVersion, Moot};
+use crate::moot::directory::PlaceWriters;
 use identity::{Ed25519PublicKey, Ed25519Signature, IdentityProvider};
 use insigne::DerivedKeyAttestation;
 use muniment::Backend;
@@ -86,7 +86,8 @@ pub struct CatalogueAdvertisement {
 pub struct SignedCatalogueAdvertisement {
     pub advertisement: CatalogueAdvertisement,
     pub signer: RecordId,
-    pub attestation: DerivedKeyAttestation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attestation: Option<DerivedKeyAttestation>,
     pub signature: Vec<u8>,
 }
 impl SignedCatalogueAdvertisement {
@@ -109,13 +110,42 @@ impl SignedCatalogueAdvertisement {
         Ok(Self {
             advertisement,
             signer,
-            attestation: identity
+            attestation: Some(identity
                 .attest_derived_key(&salt)
-                .map_err(|e| e.to_string())?,
+                .map_err(|e| e.to_string())?),
             signature: signature.to_vec(),
         })
     }
+    pub fn sign_listed(
+        writer: &stickleback::Writer,
+        writers: &PlaceWriters,
+        advertisement: CatalogueAdvertisement,
+    ) -> Result<Self, String> {
+        if !writers.for_place(advertisement.collection.collection.moot_id)
+            || writer.persona() != Some(advertisement.provider)
+        {
+            return Err("advertisement provider or place mismatch".into());
+        }
+        let signer = writer.public_key();
+        writers.author(advertisement.provider, signer).map_err(|e| e.to_string())?;
+        let signature = writer.sign(&Self::message(&advertisement)?).map_err(|e| e.to_string())?;
+        Ok(Self { advertisement, signer, attestation: None, signature: signature.to_vec() })
+    }
+
     pub fn verify(&self, moot: RecordId, now: u64, max_lifetime_ms: u64) -> Result<(), String> {
+        self.check(moot, now, max_lifetime_ms, None, false)
+    }
+
+    pub fn verify_in(
+        &self, writers: &PlaceWriters, moot: RecordId, now: u64, max_lifetime_ms: u64,
+    ) -> Result<(), String> {
+        self.check(moot, now, max_lifetime_ms, Some(writers), false)
+    }
+
+    fn check(
+        &self, moot: RecordId, now: u64, max_lifetime_ms: u64,
+        writers: Option<&PlaceWriters>, retained: bool,
+    ) -> Result<(), String> {
         let ad = &self.advertisement;
         let audience_valid = match (ad.version, ad.audience) {
             (1, None) => true,
@@ -137,9 +167,21 @@ impl SignedCatalogueAdvertisement {
         {
             return Err("invalid, foreign or expired advertisement".into());
         }
-        let stable =
-            stickleback::stable_writer_subject(self.signer, Some(&self.attestation), &salt(moot))
-                .map_err(|e| e.to_string())?;
+        let stable = match &self.attestation {
+            Some(old) => stickleback::stable_writer_subject(self.signer, Some(old), &salt(moot))
+                .map_err(|e| e.to_string())?,
+            None => {
+                let writers = writers.filter(|w| w.for_place(moot))
+                    .ok_or("advertisement needs its place directory")?;
+                // Reloading the journal recovers even a withdrawn signer's high water
+                // mark. Visibility and live ingress always use the newest list below.
+                if retained && writers.proof(ad.provider, self.signer).is_some() {
+                    ad.provider
+                } else {
+                    writers.author(ad.provider, self.signer).map_err(|e| e.to_string())?
+                }
+            }
+        };
         let signature: [u8; 64] = self
             .signature
             .as_slice()
@@ -210,6 +252,12 @@ impl CatalogueDirectory {
         encode_cbor(self).map_err(|e| e.to_string())
     }
     pub fn decode(bytes: &[u8], max_entries: usize) -> Result<Self, String> {
+        Self::decode_in(bytes, max_entries, None)
+    }
+
+    pub fn decode_in(
+        bytes: &[u8], max_entries: usize, writers: Option<&PlaceWriters>,
+    ) -> Result<Self, String> {
         if bytes.len() > max_entries.saturating_mul(MAX_ADVERTISEMENT_BYTES + 128) {
             return Err("directory byte ceiling".into());
         }
@@ -224,7 +272,7 @@ impl CatalogueDirectory {
             }
             entry
                 .hint
-                .verify(ad.collection.collection.moot_id, ad.issued_at_ms, u64::MAX)?;
+                .check(ad.collection.collection.moot_id, ad.issued_at_ms, u64::MAX, writers, true)?;
         }
         Ok(value)
     }
@@ -254,8 +302,8 @@ impl CatalogueDirectory {
         max_lifetime_ms: u64,
         max_entries: usize,
     ) -> Result<bool, String> {
-        let hint =
-            protected::open_advertisement(moot.moot_id().0, keys, bytes, now, max_lifetime_ms)?;
+        // The common receipt path verifies this against the current directory.
+        let hint = protected::unpack_advertisement(moot.moot_id().0, keys, bytes)?;
         self.receive_verified(moot, reader, hint, now, max_lifetime_ms, max_entries)
             .await
     }

@@ -15,6 +15,9 @@ use stickleback::{
 
 const LOG: u64 = 0;
 const MAX_DOCUMENT: usize = 64 * 1024;
+pub(crate) mod waiting;
+mod offer;
+pub use offer::{offered_prekey, prepare_seat};
 
 pub fn writer_label(moot: [u8; 32]) -> String {
     let hex: String = moot.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -28,11 +31,21 @@ pub struct PresentationExt {
     pub persona: [u8; 32],
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Presentation {
+pub(super) struct Presentation {
     list: String,
     device: String,
+}
+
+impl Presentation {
+    /// A portable workflow fact can outlive its operation after pruning.
+    /// This proves attribution, never current authority to append to a log.
+    pub(super) fn binds(&self, moot: [u8; 32], named: [u8; 32], signer: [u8; 32]) -> bool {
+        scoped(self, moot).is_ok()
+            && presents(signer, Some(named), &self.list, &self.device)
+                .is_ok_and(|listed| listed.label == writer_label(moot))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -163,7 +176,7 @@ impl<B: Backend + Clone> PlaceDirectory<B> {
     pub async fn snapshot(&self) -> Result<PlaceWriters, DirectoryError> {
         let topic = Topic::from(self.moot);
         let logs: BTreeMap<VerifyingKey, Vec<u64>> = self.store.resolve(&topic).await?;
-        let mut known = BTreeSet::new();
+        let mut known = BTreeMap::new();
         let mut directory = Directory::new();
         let mut documents = Vec::new();
         let mut conflicts = BTreeSet::new();
@@ -177,7 +190,7 @@ impl<B: Backend + Clone> PlaceDirectory<B> {
                     // A contradictory signed list must not disable unrelated members.
                     conflicts.insert(named);
                 }
-                known.insert((named, *author.as_bytes()));
+                known.entry((named, *author.as_bytes())).or_insert_with(|| body.clone());
                 documents.push((named, body.device));
             }
         }
@@ -197,7 +210,7 @@ impl<B: Backend + Clone> PlaceDirectory<B> {
 pub struct PlaceWriters {
     label: String,
     directory: Directory,
-    known: BTreeSet<([u8; 32], [u8; 32])>,
+    known: BTreeMap<([u8; 32], [u8; 32]), Presentation>,
     conflicts: BTreeSet<[u8; 32]>,
 }
 
@@ -212,13 +225,21 @@ pub enum Unlisted {
 }
 
 impl PlaceWriters {
+    pub fn for_place(&self, moot: [u8; 32]) -> bool {
+        self.label == writer_label(moot)
+    }
+
+    pub(super) fn proof(&self, persona: [u8; 32], signer: [u8; 32]) -> Option<&Presentation> {
+        self.known.get(&(persona, signer))
+    }
+
     pub fn author(&self, persona: [u8; 32], signer: [u8; 32]) -> Result<[u8; 32], Unlisted> {
         if self.conflicts.contains(&persona) {
             return Err(Unlisted::WrongWriter);
         }
         match listed_writer(&self.directory, &persona, &signer) {
             Ok(listed) if listed.label == self.label => Ok(persona),
-            Err(WriterUnlisted::NotYet) if self.known.contains(&(persona, signer)) => Err(Unlisted::Removed),
+            Err(WriterUnlisted::NotYet) if self.known.contains_key(&(persona, signer)) => Err(Unlisted::Removed),
             Err(WriterUnlisted::NotYet) => Err(Unlisted::Pending),
             _ => Err(Unlisted::WrongWriter),
         }

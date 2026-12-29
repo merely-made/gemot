@@ -20,6 +20,8 @@ pub enum MootLogId {
 pub struct MootExt {
     pub moot_id: [u8; 32],
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_attestation: Option<DerivedKeyAttestation>,
     #[serde(
         rename = "p",
@@ -67,6 +69,8 @@ impl MootEvent {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum WireError {
+    #[error("record needs its place directory or has contradictory writer proofs")]
+    WriterProof,
     #[error("moot operation has no body")]
     MissingBody,
     #[error("moot operation body is not a MootEvent")]
@@ -83,11 +87,42 @@ pub fn object_identity_salt(moot_id: [u8; 32]) -> Vec<u8> {
 }
 
 pub fn stable_author(operation: &Operation<MootExt>) -> Result<[u8; 32], WireError> {
+    if operation.header.extensions.persona.is_some() {
+        return Err(WireError::WriterProof);
+    }
     Ok(stable_writer_subject(
         *operation.header.verifying_key.as_bytes(),
         operation.header.extensions.author_attestation.as_ref(),
         &object_identity_salt(operation.header.extensions.moot_id),
     )?)
+}
+
+/// Reconstruct a stored record's attribution, not permission for a new edit.
+pub(in crate::moot) fn attributed(
+    op: &Operation<MootExt>,
+    proof: Option<&super::super::directory::Presentation>,
+) -> Result<[u8; 32], WireError> {
+    let ext = &op.header.extensions;
+    match (ext.persona, proof) {
+        (None, None) => stable_author(op),
+        (Some(named), Some(proof)) if ext.author_attestation.is_none()
+            && proof.binds(ext.moot_id, named, *op.header.verifying_key.as_bytes()) => Ok(named),
+        _ => Err(WireError::WriterProof),
+    }
+}
+
+pub(super) fn listed_operation(
+    writer: &stickleback::Writer,
+    moot: [u8; 32],
+    event: &MootEvent,
+    seq: u32,
+    backlink: Option<[u8; 32]>,
+) -> Result<Operation<MootExt>, SigningRefusal> {
+    let named = writer.persona().ok_or(SigningRefusal::InvalidWriter)?;
+    event_operation(moot, event, seq, backlink, None, false, |builder, mut ext| {
+        ext.persona = Some(named);
+        writer.header(builder, ext)
+    })
 }
 
 pub fn to_operation(
@@ -226,6 +261,7 @@ fn event_operation(
             .backlink(backlink.map(Hash::from)),
         MootExt {
             moot_id,
+            persona: None,
             author_attestation,
             prune_flag: PruneFlag::new(prune),
         },
@@ -263,6 +299,8 @@ pub fn from_operation(op: &Operation<MootExt>) -> Result<([u8; 32], MootEvent), 
 
 pub fn verify(operation: &Operation<MootExt>) -> bool {
     validate_operation(operation).is_ok() && operation.hash == operation.header.hash()
+        && Header::<MootExt>::decode(&operation.header.encode())
+            .is_ok_and(|signed| signed.extensions == operation.header.extensions)
 }
 
 #[cfg(test)]
@@ -327,6 +365,7 @@ mod tests {
         };
         let current = MootExt {
             moot_id: MOOT,
+            persona: None,
             author_attestation: None,
             prune_flag: PruneFlag::default(),
         };
@@ -338,6 +377,7 @@ mod tests {
         let identity = InMemoryProvider::from_seed([0x41; 32]);
         let attested = MootExt {
             moot_id: MOOT,
+            persona: None,
             author_attestation: Some(
                 identity
                     .attest_derived_key(&object_identity_salt(MOOT))

@@ -107,6 +107,7 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
 
         let directory = self.machine_directory().clone();
         let waiting = self.membership_store().clone();
+        let records = self.object_store().clone();
         let directory = JoinedSpace::join::<_, u64, _, _>(
             host,
             peers,
@@ -116,11 +117,13 @@ impl<B: Backend + Clone + Send + Sync + 'static> Moot<B> {
             move |operation: Operation<PresentationExt>| {
                 let held = directory.clone();
                 let waiting = waiting.clone();
+                let records = records.clone();
                 async move {
                     let added = matches!(held.accept(&operation).await, Ok(true));
                     if added {
                         // On a storage failure the next materialization also retries.
                         let _ = waiting.reconsider().await;
+                        let _ = records.reconsider(moot).await;
                     }
                     added
                 }

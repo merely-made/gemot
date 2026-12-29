@@ -331,7 +331,7 @@ impl Moot<MemoryBackend> {
             moot_id,
             directory: directory.clone(),
             governance: MootGovernance::in_memory(moot_id.0, founder),
-            objects: MootStore::in_memory(),
+            objects: MootStore::in_memory().with_directory(directory.clone()),
             standing: StandingStore::in_memory(),
             tulpa: TulpaStore::in_memory(),
             flora: FloraStore::in_memory(),
@@ -359,7 +359,8 @@ impl Moot<RedbBackend> {
                 founder,
             )?,
             directory: machines.clone(),
-            objects: MootStore::at_path(directory.as_ref().join("objects.redb"))?,
+            objects: MootStore::at_path(directory.as_ref().join("objects.redb"))?
+                .with_directory(machines.clone()),
             standing: StandingFileStore::open(standing_store_path(directory.as_ref()))?,
             tulpa: TulpaFileStore::open(directory.as_ref().join("tulpa.redb"))?,
             flora: FloraFileStore::open(directory.as_ref().join("flora.redb"))?,
@@ -395,7 +396,8 @@ impl Moot<RedbBackend> {
             )
             .await?,
             directory: machines.clone(),
-            objects: MootStore::at_path(directory.as_ref().join("objects.redb"))?,
+            objects: MootStore::at_path(directory.as_ref().join("objects.redb"))?
+                .with_directory(machines.clone()),
             standing: StandingFileStore::open(standing_store_path(directory.as_ref()))?,
             tulpa: TulpaFileStore::open(directory.as_ref().join("tulpa.redb"))?,
             flora: FloraFileStore::open(directory.as_ref().join("flora.redb"))?,
@@ -425,6 +427,13 @@ impl<B: Backend + Clone> Moot<B> {
 
     pub fn object_store(&self) -> &MootStore<B> {
         &self.objects
+    }
+
+    /// Bind this handle only, not anyone else's clone or the durable file.
+    /// Every subsequent append still checks the current directory.
+    pub async fn use_place_writer(&mut self, writer: stickleback::Writer) -> Result<(), MootError> {
+        self.objects.bind(writer).await?;
+        Ok(())
     }
 
     pub fn standing_store(&self) -> &StandingStore<B> {

@@ -14,7 +14,8 @@ impl<B: Backend + Clone> Moot<B> {
         max_lifetime_ms: u64,
     ) -> Result<(), MootError> {
         use crate::moot::workflow::discovery::catalogue_cap;
-        hint.verify(self.moot_id.0, now, max_lifetime_ms)
+        let writers = self.machine_directory().snapshot().await?;
+        hint.verify_in(&writers, self.moot_id.0, now, max_lifetime_ms)
             .map_err(MootError::Workflow)?;
         let ad = &hint.advertisement;
         let view = self
@@ -207,7 +208,7 @@ impl<B: Backend + Clone> Moot<B> {
         identity: &P,
         event: WorkflowEvent,
     ) -> Result<MootCommandReceipt, MootError> {
-        let subject = identity.master_public_key().to_bytes();
+        let subject = self.objects.subject(identity);
         let group = self.membership().await?;
         let request = MootAuthorizationRequest {
             subject,
@@ -235,12 +236,12 @@ impl<B: Backend + Clone> Moot<B> {
             .prepare_for_identity(identity, self.moot_id.0, &wire)
             .await?;
         let id = *operation.hash.as_bytes();
+        let writers = self.machine_directory().snapshot().await?;
+        let fact = WorkflowFact::from_record(&operation, Some(&writers))
+            .ok_or_else(|| MootError::Workflow("cannot verify the workflow writer".into()))?;
         self.project_workflow(event.at_ms(), |r, a| {
             let mut r = r.clone();
-            r.workflow.push(
-                WorkflowFact::from_operation(&operation)
-                    .expect("prepared valid workflow operation"),
-            );
+            r.workflow.push(fact);
             match &event {
                 WorkflowEvent::Namespace(e) if r.namespace(e.binding, a).heads.contains(&id) => {
                     Ok(())

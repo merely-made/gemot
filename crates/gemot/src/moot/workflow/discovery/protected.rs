@@ -100,9 +100,15 @@ pub fn open_advertisement(
     now: u64,
     max_lifetime_ms: u64,
 ) -> Result<SignedCatalogueAdvertisement, String> {
+    let hint = unpack_advertisement(moot, keys, bytes)?;
+    hint.verify(moot, now, max_lifetime_ms)?;
+    Ok(hint)
+}
+pub(super) fn unpack_advertisement(
+    moot: RecordId, keys: &DataKeyring, bytes: &[u8],
+) -> Result<SignedCatalogueAdvertisement, String> {
     let payload = open(WIRE, moot, None, keys, bytes, MAX_ADVERTISEMENT_BYTES, true)?;
     let hint = SignedCatalogueAdvertisement::decode(&payload)?;
-    hint.verify(moot, now, max_lifetime_ms)?;
     if hint.advertisement.audience != Some(CatalogueAudience { members_of: moot }) {
         return Err("protected catalogue audience mismatch".into());
     }
@@ -129,8 +135,14 @@ pub fn open_cache(
     bytes: &[u8],
     max_entries: usize,
 ) -> Result<CatalogueDirectory, String> {
+    open_cache_in(moot, keys, bytes, max_entries, None)
+}
+pub fn open_cache_in(
+    moot: RecordId, keys: &DataKeyring, bytes: &[u8], max_entries: usize,
+    writers: Option<&PlaceWriters>,
+) -> Result<CatalogueDirectory, String> {
     let payload = open(CACHE, moot, None, keys, bytes, MAX_CACHE_BYTES, false)?;
-    let directory = CatalogueDirectory::decode(&payload, max_entries)?;
+    let directory = CatalogueDirectory::decode_in(&payload, max_entries, writers)?;
     directory.require_audience(Some(CatalogueAudience { members_of: moot }))?;
     Ok(directory)
 }

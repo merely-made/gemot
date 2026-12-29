@@ -22,21 +22,34 @@ pub struct WorkflowFact {
     pub by: [u8; 32],
     pub op_hash: RecordId,
     pub proof: stickleback::DropRecord,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    presentation: Option<super::directory::Presentation>,
 }
 
 impl WorkflowFact {
     pub fn from_operation(op: &p2panda_core::Operation<super::MootExt>) -> Option<Self> {
+        Self::from_record(op, None)
+    }
+
+    pub(super) fn from_record(
+        op: &p2panda_core::Operation<super::MootExt>,
+        writers: Option<&super::directory::PlaceWriters>,
+    ) -> Option<Self> {
         if !super::verify(op) {
             return None;
         }
         let (_, super::MootEvent::Workflow { event }) = super::from_operation(op).ok()? else {
             return None;
         };
+        let presentation = op.header.extensions.persona.and_then(|named| {
+            writers?.proof(named, *op.header.verifying_key.as_bytes()).cloned()
+        });
         Some(Self {
             event,
-            by: super::stable_author(op).ok()?,
+            by: super::records::wire::attributed(op, presentation.as_ref()).ok()?,
             op_hash: *op.hash.as_bytes(),
             proof: stickleback::operation_record(op, true),
+            presentation,
         })
     }
     pub fn authentic(&self) -> bool {
@@ -46,7 +59,7 @@ impl WorkflowFact {
         };
         if !super::verify(&op)
             || *op.hash.as_bytes() != self.op_hash
-            || super::stable_author(&op).ok() != Some(self.by)
+            || super::records::wire::attributed(&op, self.presentation.as_ref()).ok() != Some(self.by)
         {
             return false;
         }

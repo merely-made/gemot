@@ -28,7 +28,16 @@ impl<B: Backend + Clone> MootStore<B> {
         moot_id: [u8; 32],
         op: &Operation<MootExt>,
     ) -> Result<bool, MootStoreError> {
-        Ok(self.accept_outcome(moot_id, op).await?.inserted())
+        match self.accept_outcome(moot_id, op).await {
+            Err(MootStoreError::Process(ProcessError::Rejected(reason)))
+                if reason.code == listed::WAIT =>
+            {
+                self.hold(op).await?;
+                self.reconsider(moot_id).await?;
+                Ok(self.operation(&op.hash).await?.is_some())
+            }
+            result => Ok(result?.inserted()),
+        }
     }
 
     pub async fn accept_outcome(
@@ -50,10 +59,12 @@ impl<B: Backend + Clone> MootStore<B> {
             self.latest_checkpoint_from_ops(moot_id, &prospective)?;
         }
         let checkpoints = Self::checkpoint_index(&operations);
+        let writers = self.writers().await?;
         let processor = OperationProcessor::new(
             self.store.clone(),
             MootPolicy {
                 moot_id,
+                writers: writers.as_ref(),
                 retention: retention.as_ref(),
                 checkpoints: &checkpoints,
                 current_operation: current.as_ref().map(|stored| stored.operation),
@@ -126,6 +137,12 @@ impl<B: Backend + Clone> MootStore<B> {
         moot_id: [u8; 32],
         event: &MootEvent,
     ) -> Result<Operation<MootExt>, MootStoreError> {
+        if let Some(writer) = &self.writer {
+            if writer.persona() != Some(identity.persona_public_key().to_bytes()) {
+                return Err(SigningRefusal::InvalidWriter.into());
+            }
+            return self.prepare_listed(writer, moot_id, event).await;
+        }
         let salt = object_identity_salt(moot_id);
         let attestation = identity.attest_derived_key(&salt)?;
         let writer = identity.derived_public_key(&salt)?.to_bytes();
@@ -242,10 +259,12 @@ impl<B: Backend + Clone> MootStore<B> {
         let operations = self.ops(moot_id).await?;
         let current = self.latest_checkpoint_from_ops(moot_id, &operations)?;
         let checkpoints = Self::checkpoint_index(&operations);
+        let writers = self.writers().await?;
         let processor = OperationProcessor::new(
             self.store.clone(),
             MootPolicy {
                 moot_id,
+                writers: writers.as_ref(),
                 retention: retention.as_ref(),
                 checkpoints: &checkpoints,
                 current_operation: current.as_ref().map(|stored| stored.operation),
@@ -277,10 +296,12 @@ impl<B: Backend + Clone> MootStore<B> {
         }
         let current = self.latest_checkpoint_from_ops(moot_id, &operations)?;
         let checkpoints = Self::checkpoint_index(&operations);
+        let writers = self.writers().await?;
         let processor = OperationProcessor::new(
             self.store.clone(),
             MootPolicy {
                 moot_id,
+                writers: writers.as_ref(),
                 retention: retention.as_ref(),
                 checkpoints: &checkpoints,
                 current_operation: current.as_ref().map(|stored| stored.operation),
@@ -292,9 +313,13 @@ impl<B: Backend + Clone> MootStore<B> {
     }
 
     pub async fn roster(&self, moot_id: [u8; 32]) -> Result<MootRoster, MootStoreError> {
+        self.reconsider(moot_id).await?;
+        let writers = self.writers().await?;
         let operations = self.ops(moot_id).await?;
         let Some(stored) = self.latest_checkpoint_from_ops(moot_id, &operations)? else {
-            return Ok(MootRoster::fold(moot_id, operations.iter()));
+            return Ok(MootRoster::fold_records(
+                moot_id, &MootRosterSnapshot::default(), &operations, writers.as_ref(),
+            ));
         };
         let frontier: BTreeMap<_, _> = stored
             .checkpoint
@@ -313,10 +338,11 @@ impl<B: Backend + Clone> MootStore<B> {
                     .is_none_or(|seq_num| u64::from(operation.header.seq_num) > *seq_num)
             })
             .collect();
-        Ok(MootRoster::fold_from_snapshot(
+        Ok(MootRoster::fold_records(
             moot_id,
             &stored.checkpoint.snapshot,
             tail,
+            writers.as_ref(),
         ))
     }
 

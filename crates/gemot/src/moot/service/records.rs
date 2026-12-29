@@ -88,7 +88,7 @@ impl<B: Backend + Clone> Moot<B> {
     ) -> Result<MootCommandReceipt, MootError> {
         let group = self.membership().await?;
         let request = MootAuthorizationRequest {
-            subject: identity.master_public_key().to_bytes(),
+            subject: self.objects.subject(identity),
             capability_path: cap_path(&fauna_cap()),
             at_ms,
         };
@@ -113,7 +113,7 @@ impl<B: Backend + Clone> Moot<B> {
             .iter()
             .find(|entry| entry.op_hash == target_share)
             .ok_or(MootError::WithdrawalUnknownTarget)?;
-        if share.shared_by != identity.master_public_key().to_bytes() {
+        if share.shared_by != self.objects.subject(identity) {
             return Err(MootError::WithdrawalWrongIdentity);
         }
         self.governance.snapshot().await?;
@@ -311,7 +311,7 @@ impl<B: Backend + Clone> Moot<B> {
     ) -> Result<MootCommandReceipt, MootError> {
         let group = self.membership().await?;
         let request = MootAuthorizationRequest {
-            subject: identity.master_public_key().to_bytes(),
+            subject: self.objects.subject(identity),
             capability_path: cap_path(&collection_cap(collection)),
             at_ms,
         };

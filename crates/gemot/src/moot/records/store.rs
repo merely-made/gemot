@@ -19,6 +19,8 @@ use super::retention::{
     CheckpointError, LogFrontier, MootRetentionPolicy, MootRosterSnapshot, RetentionCheckpoint,
 };
 use super::roster::MootRoster;
+use super::super::directory::{DirectoryError, PlaceDirectory, PlaceWriters, Unlisted};
+mod listed;
 use super::wire::{
     MootEvent, MootExt, MootLogId, from_operation, object_identity_salt, stable_author,
     to_operation_seed, to_operation_signed, to_prune_operation_seed,
@@ -26,6 +28,8 @@ use super::wire::{
 
 #[derive(Debug, thiserror::Error)]
 pub enum MootStoreError {
+    #[error(transparent)]
+    Directory(#[from] DirectoryError),
     #[error("moot store: {0}")]
     Backend(#[from] StoreError),
     #[error(transparent)]
@@ -49,6 +53,7 @@ pub struct StoredCheckpoint {
 #[derive(Clone, Copy)]
 struct MootPolicy<'a> {
     moot_id: [u8; 32],
+    writers: Option<&'a PlaceWriters>,
     retention: Option<&'a MootRetentionPolicy>,
     checkpoints: &'a BTreeMap<[u8; 32], RetentionCheckpoint>,
     current_operation: Option<[u8; 32]>,
@@ -68,8 +73,7 @@ impl OperationPolicy<MootExt> for MootPolicy<'_> {
         }
         let (_, event) = from_operation(operation)
             .map_err(|error| Reject::new("invalid-moot-event", error.to_string()))?;
-        stable_author(operation)
-            .map_err(|error| Reject::new("invalid-moot-author", error.to_string()))?;
+        self.check_writer(operation)?;
         let target = StoreTarget::new(Topic::from(self.moot_id), event.log_id());
         match event {
             MootEvent::RetentionCheckpoint { checkpoint } => {
@@ -167,6 +171,8 @@ fn checkpoint_reject(error: CheckpointError) -> Reject {
 #[derive(Clone)]
 pub struct MootStore<B = MemoryBackend> {
     store: MunimentStore<B, MootExt>,
+    directory: Option<PlaceDirectory<B>>,
+    writer: Option<stickleback::Writer>,
     retention: Arc<RwLock<Option<MootRetentionPolicy>>>,
 }
 
@@ -175,6 +181,8 @@ pub type MootStoreFile = MootStore<RedbBackend>;
 impl MootStore<MemoryBackend> {
     pub fn in_memory() -> Self {
         Self {
+            directory: None,
+            writer: None,
             store: MunimentStore::new(MemoryBackend::new()),
             retention: Arc::new(RwLock::new(None)),
         }
@@ -182,6 +190,8 @@ impl MootStore<MemoryBackend> {
 
     pub fn in_memory_with_retention(retention: MootRetentionPolicy) -> Self {
         Self {
+            directory: None,
+            writer: None,
             store: MunimentStore::new(MemoryBackend::new()),
             retention: Arc::new(RwLock::new(Some(retention))),
         }
@@ -191,6 +201,8 @@ impl MootStore<MemoryBackend> {
 impl MootStore<RedbBackend> {
     pub fn at_path(path: impl AsRef<Path>) -> Result<Self, MootStoreError> {
         Ok(Self {
+            directory: None,
+            writer: None,
             store: MunimentStore::new(RedbBackend::open(path)?),
             retention: Arc::new(RwLock::new(None)),
         })
@@ -201,6 +213,8 @@ impl MootStore<RedbBackend> {
         retention: MootRetentionPolicy,
     ) -> Result<Self, MootStoreError> {
         Ok(Self {
+            directory: None,
+            writer: None,
             store: MunimentStore::new(RedbBackend::open(path)?),
             retention: Arc::new(RwLock::new(Some(retention))),
         })
