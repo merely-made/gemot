@@ -9,6 +9,7 @@ pub mod folder;
 pub mod folder_reading;
 #[cfg(feature = "named")]
 pub mod named;
+pub mod published_pages;
 mod share_file;
 pub mod shared_link;
 pub use stickleback::edition as editions;
