@@ -1,4 +1,7 @@
-#![cfg_attr(doctest, doc = include_str!("../tests/doctests.md"))]
+#![cfg_attr(
+    all(doctest, feature = "publication"),
+    doc = include_str!("../tests/doctests.md")
+)]
 #[cfg(feature = "history")]
 pub mod history;
 

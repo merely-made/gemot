@@ -1,5 +1,5 @@
 [workspace]
-"package" = { "rust-version" = "1.97.1" }
+"package" = { "rust-version" = "1.101" }
 "lints" = { "clippy" = { "missing_errors_doc" = "warn", "missing_panics_doc" = "warn", "missing_safety_doc" = "warn", "undocumented_unsafe_blocks" = "warn", "too_many_lines" = "warn" } }
 "resolver" = "2"
 
@@ -7,7 +7,7 @@
 "name" = "gemot-site-host"
 "version" = "0.0.1"
 "edition" = "2024"
-"rust-version" = "1.97.1"
+"rust-version" = "1.101"
 "license" = "MPL-2.0"
 "description" = "Shared native site files, immutable publication, serving and resident handoff"
 "repository" = "https://github.com/merely-made/gemot"

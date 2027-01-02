@@ -4,7 +4,7 @@
 name = "community-records"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.97.1"
+rust-version = "1.101"
 license = "MPL-2.0"
 repository = "https://github.com/merely-made/gemot"
 description = "The communities a person belongs to, as records of the communities mere: written, read, merged and validated."
@@ -22,10 +22,4 @@ mere-test-surface = { git = "https://github.com/merely-made/mere.git", branch = 
 
 [patch.crates-io]
 # house patches --from https://github.com/merely-made/mere.git
-oxjsonld = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
-oxrdf = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
-oxrdfio = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
-oxrdfxml = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
-oxsdatatypes = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
-oxttl = { git = "https://github.com/mark-ik/oxigraph", branch = "mark-ik/0.5" }
 # end house patches
